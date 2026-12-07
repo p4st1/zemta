@@ -100,6 +100,9 @@ var items: Array = []
 ## Тайник у фонтана (null — пустой слот). Предметы оттуда не дают бонусов, пока не попадут
 ## в сумку: сам герой забирает их у фонтана, издалека — привезёт курьер.
 var stash: Array = []
+## Перезарядка предметов, которых сейчас нет (истратили последний заряд): id -> секунды.
+## Купил такой же заново — перезарядка продолжается, а не сбрасывается (как в Dota).
+var _item_cooldowns := {}
 ## Свой курьер (Game создаёт его вместе с героем).
 var courier: Courier = null
 ## Способности героя (заполняются наследниками через add_ability): Q, W, E, R.
@@ -129,12 +132,23 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	add_to_group("heroes")
+	_give_starting_items()
 	attack_started.connect(_on_attack_started_aggro)
 	_visual = _build_visual()
 	if _visual != null:
 		_visual.name = "Visual"
 		add_child(_visual)
 
+
+
+## Как в Dota, каждый герой начинает матч со свитком телепортации — в последнем слоте сумки.
+func _give_starting_items() -> void:
+	if items[INVENTORY_SIZE - 1] != null:
+		return
+	var scroll := TeleportScroll.new()
+	scroll.owner = self
+	scroll.charges = 1
+	items[INVENTORY_SIZE - 1] = scroll
 
 func _physics_process(delta: float) -> void:
 	super(delta)
@@ -147,6 +161,10 @@ func _physics_process(delta: float) -> void:
 	for item in items:
 		if item != null:
 			(item as Item).tick(delta)
+	for item_id in _item_cooldowns.keys():
+		_item_cooldowns[item_id] -= delta
+		if _item_cooldowns[item_id] <= 0.0:
+			_item_cooldowns.erase(item_id)
 	if has_stash_items() and is_in_shop_range():
 		take_stash()
 
@@ -517,6 +535,8 @@ func remove_item(item: Item) -> void:
 	if slot == -1:
 		return
 	items[slot] = null
+	if item.cooldown_left > 0.0:
+		_item_cooldowns[item.id] = maxf(_item_cooldowns.get(item.id, 0.0), item.cooldown_left)
 	if current_cast == item:
 		current_cast = null
 	inventory_changed.emit()
@@ -538,6 +558,8 @@ func _can_put(slots: Array, item: Item) -> bool:
 ## Кладёт предмет в слоты: заряды расходника — к такому же, иначе — в свободный слот.
 func _put_into(slots: Array, item: Item) -> void:
 	item.owner = self
+	if _item_cooldowns.has(item.id):
+		item.cooldown_left = maxf(item.cooldown_left, _item_cooldowns[item.id])
 	if item.is_consumable:
 		item.charges = maxi(item.charges, 1)
 	var stack := _stack_in(slots, item, item.charges)

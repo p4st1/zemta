@@ -105,10 +105,17 @@ const FRENZY_MIN_HEALTH := 0.3
 ## Сколько расходников держать в сумке (докупаются у фонтана, пока хватает золота).
 const SALVE_STOCK := 2
 const TEA_STOCK := 2
+const TP_STOCK := 1
 ## Предметы на характеристики на лишнее золото: сначала сапоги, потом по очереди (здоровье, броня, урон).
-## Два слота оставляем под мазь и чай.
+## Три слота оставляем под мазь, чай и свиток телепортации.
 const STAT_ITEMS: Array[StringName] = [&"vitality_amulet", &"chain_mail", &"cleaver"]
-const CONSUMABLE_SLOTS := 2
+const CONSUMABLE_SLOTS := 3
+## Свиток на линию: если переносит вперёд по линии хотя бы на столько (м).
+const TP_LANE_SAVING := 30.0
+## Свиток домой при отступлении: если до фонтана дальше этого (м) и рядом никого.
+const TP_HOME_DISTANCE := 40.0
+## Враг ближе этого (м) — свиток не читаем: собьёт или догонит, пока стоим.
+const TP_SAFE_DISTANCE := 12.0
 ## Ближе к фонтану курьера не зовём — быстрее дойти самому.
 const COURIER_MIN_DISTANCE := 25.0
 ## Пить, только если враждебный герой не ближе этого (его урон сбивает лечение).
@@ -220,7 +227,8 @@ func _think() -> void:
 	elif health_soon < retreat_at:
 		state = State.RETREAT
 	if state == State.RETREAT:
-		_retreat(enemy)
+		if not _teleport_home():
+			_retreat(enemy)
 		return
 
 	# --- Стоим в чернилах — выходим (там мажем и медленно ходим) ---
@@ -253,7 +261,64 @@ func _think() -> void:
 		return
 
 	state = State.LANE
+	if _teleport_to_lane():
+		return
 	_lane(enemy)
+
+
+# --- Свиток телепортации --------------------------------------------------------------
+
+## Слот готового к применению свитка (или -1).
+func _teleport_slot() -> int:
+	for slot in hero.items.size():
+		var item := hero.get_item(slot)
+		if item is TeleportScroll and item.can_cast():
+			return slot
+	return -1
+
+
+## Можно ли спокойно постоять 3 секунды: рядом нет врагов, нас не бьют крипы и башня.
+## До начала матча свиток не тратим — за отсчёт до линии можно дойти пешком.
+func _safe_to_channel() -> bool:
+	if Game.instance != null and Game.instance.match_time < 0.0:
+		return false
+	return _enemies_near(hero.global_position, TP_SAFE_DISTANCE).is_empty() \
+		and _creeps_attacking_me() == 0 and _tower_attacking_me() == null
+
+
+## От фонтана (после возрождения, лечения) — на линию к своей башне, если так сильно ближе.
+func _teleport_to_lane() -> bool:
+	var slot := _teleport_slot()
+	if slot == -1 or not _safe_to_channel():
+		return false
+	var spot := _lane_spot()
+	var landing := TeleportScroll.landing_point(hero, spot)
+	# Только вперёд по линии, и чтобы это заметно сокращало дорогу: назад к своей волне
+	# (у базы появились крипы) — пешком.
+	if _progress(landing) - _progress(hero.global_position) < TP_LANE_SAVING:
+		return false
+	# Не прыгаем прямо к врагу.
+	if not _enemies_near(landing, TP_SAFE_DISTANCE).is_empty():
+		return false
+	if hero.order_use_item(slot, null, spot):
+		_decide("свиток: на линию")
+		_last_move_point = Vector3.INF
+		return true
+	return false
+
+
+## Отступаем издалека и погони нет — домой свитком, а не пешком.
+func _teleport_home() -> bool:
+	if hero.flat_distance_to(hero.get_respawn_point()) < TP_HOME_DISTANCE:
+		return false
+	var slot := _teleport_slot()
+	if slot == -1 or not _safe_to_channel():
+		return false
+	if hero.order_use_item(slot, null, MapLayout.get_fountain_position(hero.team)):
+		_decide("свиток: домой")
+		_last_move_point = Vector3.INF
+		return true
+	return false
 
 
 func _retreat(enemy: Hero) -> void:
@@ -369,7 +434,7 @@ func _can_harass(enemy: Hero) -> bool:
 ## Считаем всё своё: сумку, тайник и то, что уже везёт курьер.
 func _shop() -> void:
 	var at_shop := hero.can_shop_here()
-	for want: Array in [[&"healing_salve", SALVE_STOCK], [&"mana_tea", TEA_STOCK]]:
+	for want: Array in [[&"teleport_scroll", TP_STOCK], [&"healing_salve", SALVE_STOCK], [&"mana_tea", TEA_STOCK]]:
 		# С линии расходники докупаем, только когда кончились: не гоняем курьера за каждой банкой.
 		if not at_shop and _owned(want[0]) > 0:
 			continue
