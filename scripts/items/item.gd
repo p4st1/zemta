@@ -35,7 +35,7 @@ func _init() -> void:
 
 ## Все предметы магазина, по порядку показа.
 static func catalog() -> Array[Item]:
-	return [HealingSalve.new(), ManaTea.new(), Boots.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
+	return [HealingSalve.new(), ManaTea.new(), TeleportScroll.new(), Boots.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
 
 
 ## Новый предмет по id (или null).

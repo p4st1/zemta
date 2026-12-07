@@ -23,7 +23,7 @@ signal message(text: String)
 ## Режим выбора цели изменился (для курсора/подсказок в интерфейсе).
 signal targeting_changed(ability_index: int)
 
-enum Targeting { NONE, ABILITY, ATTACK }
+enum Targeting { NONE, ABILITY, ATTACK, ITEM }
 
 ## Клавиши способностей, предметов, атаки и т.п. — из настроек (Settings.keys).
 const ABILITY_ACTIONS: Array[StringName] = [&"ability_1", &"ability_2", &"ability_3", &"ability_4"]
@@ -45,11 +45,15 @@ var hovered_unit: Unit = null
 
 var targeting: Targeting = Targeting.NONE
 var targeting_ability := -1
+## Слот предмета, для которого выбираем точку (свиток телепортации), или -1.
+var targeting_item := -1
 
 var _rmb_held := false
 var _hold_move_timer := 0.0
 var _last_key_index := -1
 var _last_key_time := -10.0
+var _last_item_slot := -1
+var _last_item_time := -10.0
 
 var _range_ring: MeshInstance3D = null
 var _aoe_ring: MeshInstance3D = null
@@ -112,6 +116,8 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 					_confirm_ability_target(event.position)
 				Targeting.ATTACK:
 					_confirm_attack_target(event.position)
+				Targeting.ITEM:
+					_confirm_item_target(event.position)
 
 
 ## ПКМ: по врагу (или своему крипу на добивание) — атака, иначе — идти.
@@ -162,6 +168,20 @@ func _confirm_ability_target(screen_position: Vector2) -> void:
 				return
 			hero.order_cast(targeting_ability, null, point)
 	cancel_targeting()
+
+
+func _confirm_item_target(screen_position: Vector2) -> void:
+	var point: Variant = camera_rig.screen_to_ground(screen_position)
+	if point == null:
+		return
+	use_item_at(targeting_item, point)
+
+
+## Предмет из слота — в точку (клик по земле или мини-карте).
+func use_item_at(slot: int, point: Vector3) -> void:
+	cancel_targeting()
+	if hero.order_use_item(slot, null, point):
+		_flash_marker(point, Color(0.4, 0.75, 1.0))
 
 
 # --- Клавиатура -----------------------------------------------------------------------
@@ -222,6 +242,25 @@ func _handle_key(event: InputEventKey) -> void:
 func use_item(slot: int) -> void:
 	var item := hero.get_item(slot)
 	if item == null:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	var double_tap := slot == _last_item_slot and now - _last_item_time < DOUBLE_TAP_TIME
+	_last_item_slot = slot
+	_last_item_time = now
+	if item.target_type == Ability.TargetType.POINT:
+		var error := item.check_cast()
+		if error != Ability.CastError.OK:
+			message.emit(item.get_error_text(error))
+			return
+		# Двойное нажатие — к своему фонтану (свиток телепортации).
+		if double_tap:
+			use_item_at(slot, MapLayout.get_fountain_position(hero.team))
+			return
+		cancel_targeting()
+		targeting = Targeting.ITEM
+		targeting_item = slot
+		Input.set_default_cursor_shape(Input.CURSOR_CROSS)
+		targeting_changed.emit(-1)
 		return
 	cancel_targeting()
 	hero.order_use_item(slot)
@@ -287,6 +326,7 @@ func cancel_targeting() -> void:
 		return
 	targeting = Targeting.NONE
 	targeting_ability = -1
+	targeting_item = -1
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	targeting_changed.emit(-1)
 

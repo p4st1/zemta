@@ -412,8 +412,12 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 		title += "  (x%d)" % item.charges
 	lines.append([title, 15, COLOR_TEXT])
 	lines.append([item.get_description(), 12, COLOR_TEXT])
+	if item.get_cooldown() > 0.0:
+		lines.append(["Перезарядка: %s с" % Ability._format_number(item.get_cooldown()), 11, Color(0.6, 0.75, 1.0)])
 	if item.is_passive():
 		lines.append(["Работает сам, пока лежит в сумке", 11, COLOR_DIM])
+	elif item.target_type == Ability.TargetType.POINT:
+		lines.append(["Клавиша %s или клик, затем точка на земле или мини-карте" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	else:
 		lines.append(["Клавиша %s или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	_draw_tooltip_box(lines, slot)

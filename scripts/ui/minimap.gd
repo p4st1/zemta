@@ -118,6 +118,10 @@ func _try_targeted_order(point: Vector3) -> bool:
 				_ping(point, Color(1.0, 0.6, 0.2))
 				controller.cancel_targeting()
 				return true
+		PlayerController.Targeting.ITEM:
+			controller.use_item_at(controller.targeting_item, point)
+			_ping(point, Color(0.4, 0.75, 1.0))
+			return true
 	return false
 
 
