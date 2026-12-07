@@ -1,0 +1,765 @@
+{
+  "tick_rate": 60,
+  "canvas": [
+    128,
+    128
+  ],
+  "pivot": [
+    64,
+    120
+  ],
+  "facing": "right",
+  "palette_limit": 32,
+  "variants": [
+    "tyler",
+    "opponent"
+  ],
+  "animations": [
+    {
+      "id": "idle",
+      "source": "idle",
+      "indices": [
+        0,
+        1,
+        2,
+        1
+      ],
+      "ticks": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "loop": true,
+      "frame_count": 4,
+      "total_ticks": 32
+    },
+    {
+      "id": "walk_f",
+      "source": "walk_forward",
+      "indices": [
+        0,
+        1,
+        2,
+        1
+      ],
+      "ticks": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "loop": true,
+      "frame_count": 4,
+      "total_ticks": 24
+    },
+    {
+      "id": "walk_b",
+      "source": "walk_backward",
+      "indices": [
+        0,
+        1,
+        2,
+        1
+      ],
+      "ticks": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "loop": true,
+      "frame_count": 4,
+      "total_ticks": 24
+    },
+    {
+      "id": "crouch_in",
+      "source": "crouch_enter",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        2,
+        2,
+        2
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 6
+    },
+    {
+      "id": "crouch",
+      "source": "crouch",
+      "indices": [
+        0
+      ],
+      "ticks": [
+        8
+      ],
+      "loop": true,
+      "frame_count": 1,
+      "total_ticks": 8
+    },
+    {
+      "id": "crouch_out",
+      "source": "crouch_exit",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        2,
+        2,
+        2
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 6
+    },
+    {
+      "id": "jump_up",
+      "source": "jump_up",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        25,
+        13
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 50
+    },
+    {
+      "id": "jump_f",
+      "source": "jump_forward",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        25,
+        13
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 50
+    },
+    {
+      "id": "jump_b",
+      "source": "jump_backward",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        25,
+        13
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 50
+    },
+    {
+      "id": "land",
+      "source": "land",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        2,
+        2,
+        2
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 6
+    },
+    {
+      "id": "block",
+      "source": "block_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        2,
+        2,
+        2
+      ],
+      "loop": false,
+      "hold_frame": 1,
+      "frame_count": 3,
+      "total_ticks": 6
+    },
+    {
+      "id": "crouch_block",
+      "source": "block_crouch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        2,
+        2,
+        2
+      ],
+      "loop": false,
+      "hold_frame": 1,
+      "frame_count": 3,
+      "total_ticks": 6
+    },
+    {
+      "id": "punch_high",
+      "source": "punch_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        8,
+        3,
+        15
+      ],
+      "loop": false,
+      "move": "punch_high",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 26
+    },
+    {
+      "id": "punch_low",
+      "source": "punch_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        5,
+        2,
+        11
+      ],
+      "loop": false,
+      "move": "punch_low",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 18
+    },
+    {
+      "id": "kick_high",
+      "source": "kick_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        4,
+        20
+      ],
+      "loop": false,
+      "move": "kick_high",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 36
+    },
+    {
+      "id": "kick_low",
+      "source": "kick_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        8,
+        3,
+        16
+      ],
+      "loop": false,
+      "move": "kick_low",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 27
+    },
+    {
+      "id": "crouch_punch_high",
+      "source": "punch_crouch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        9,
+        3,
+        17
+      ],
+      "loop": false,
+      "move": "crouch_punch_high",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 29
+    },
+    {
+      "id": "crouch_punch",
+      "source": "punch_crouch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        5,
+        2,
+        10
+      ],
+      "loop": false,
+      "move": "crouch_punch",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 17
+    },
+    {
+      "id": "crouch_kick_high",
+      "source": "kick_crouch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        11,
+        3,
+        19
+      ],
+      "loop": false,
+      "move": "crouch_kick_high",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 33
+    },
+    {
+      "id": "crouch_kick",
+      "source": "kick_crouch",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        7,
+        3,
+        13
+      ],
+      "loop": false,
+      "move": "crouch_kick",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 23
+    },
+    {
+      "id": "uppercut",
+      "source": "uppercut",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        10,
+        4,
+        24
+      ],
+      "loop": false,
+      "move": "uppercut",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 38
+    },
+    {
+      "id": "sweep",
+      "source": "sweep",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        4,
+        22
+      ],
+      "loop": false,
+      "move": "sweep",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 38
+    },
+    {
+      "id": "jump_punch",
+      "source": "punch_air",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        6,
+        4,
+        12
+      ],
+      "loop": false,
+      "move": "jump_punch",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 22
+    },
+    {
+      "id": "jump_punch_low",
+      "source": "punch_air",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        5,
+        3,
+        10
+      ],
+      "loop": false,
+      "move": "jump_punch_low",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 18
+    },
+    {
+      "id": "jump_kick",
+      "source": "kick_air",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        9,
+        5,
+        16
+      ],
+      "loop": false,
+      "move": "jump_kick",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 30
+    },
+    {
+      "id": "jump_kick_low",
+      "source": "kick_air",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        7,
+        4,
+        12
+      ],
+      "loop": false,
+      "move": "jump_kick_low",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 23
+    },
+    {
+      "id": "throw",
+      "source": "throw_generated",
+      "indices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "ticks": [
+        3,
+        3,
+        2,
+        10,
+        12,
+        10
+      ],
+      "loop": false,
+      "move": "throw",
+      "active_frames": [
+        2
+      ],
+      "frame_count": 6,
+      "total_ticks": 40
+    },
+    {
+      "id": "special_1",
+      "source": "punch_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        14,
+        1,
+        25
+      ],
+      "loop": false,
+      "move": "special_1",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 40
+    },
+    {
+      "id": "special_2",
+      "source": "punch_stand",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        4,
+        22
+      ],
+      "loop": false,
+      "move": "special_2",
+      "active_frames": [
+        1
+      ],
+      "frame_count": 3,
+      "total_ticks": 38
+    },
+    {
+      "id": "thrown",
+      "source": "hit_air",
+      "indices": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "ticks": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "loop": false,
+      "frame_count": 4,
+      "total_ticks": 12
+    },
+    {
+      "id": "hit_high",
+      "source": "hit_head",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        4,
+        6,
+        8
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 18
+    },
+    {
+      "id": "hit_low",
+      "source": "hit_body",
+      "indices": [
+        0,
+        1
+      ],
+      "ticks": [
+        6,
+        10
+      ],
+      "loop": false,
+      "frame_count": 2,
+      "total_ticks": 16
+    },
+    {
+      "id": "hit_crouch",
+      "source": "hit_crouch",
+      "indices": [
+        0,
+        1
+      ],
+      "ticks": [
+        6,
+        10
+      ],
+      "loop": false,
+      "frame_count": 2,
+      "total_ticks": 16
+    },
+    {
+      "id": "hit_air",
+      "source": "hit_air",
+      "indices": [
+        0,
+        1
+      ],
+      "ticks": [
+        8,
+        10
+      ],
+      "loop": false,
+      "frame_count": 2,
+      "total_ticks": 18
+    },
+    {
+      "id": "knockdown",
+      "source": "fall",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        6,
+        6,
+        6
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 18
+    },
+    {
+      "id": "lying",
+      "source": "lie",
+      "indices": [
+        0
+      ],
+      "ticks": [
+        30
+      ],
+      "loop": false,
+      "frame_count": 1,
+      "total_ticks": 30
+    },
+    {
+      "id": "get_up",
+      "source": "get_up",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        4,
+        4,
+        4
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 12
+    },
+    {
+      "id": "intro",
+      "source": "spawn",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        12,
+        12
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 36
+    },
+    {
+      "id": "win",
+      "source": "victory",
+      "indices": [
+        0,
+        1,
+        2
+      ],
+      "ticks": [
+        12,
+        18,
+        60
+      ],
+      "loop": false,
+      "frame_count": 3,
+      "total_ticks": 90
+    },
+    {
+      "id": "lose",
+      "source": "defeat",
+      "indices": [
+        0
+      ],
+      "ticks": [
+        90
+      ],
+      "loop": false,
+      "frame_count": 1,
+      "total_ticks": 90
+    }
+  ]
+}

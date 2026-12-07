@@ -1,0 +1,98 @@
+{
+  "status": "passed",
+  "fighter_frames": 236,
+  "box_files": 252,
+  "projectile_box_files": 16,
+  "aseprite_fighter_sources": 80,
+  "palette_colors": {
+    "tyler": 31,
+    "opponent": 31
+  },
+  "moves": 17,
+  "design_scenarios": 30,
+  "active_sprite_overlap": [
+    {
+      "animation": "punch_high",
+      "red_pixels": 264,
+      "visible_sprite_pixels": 183
+    },
+    {
+      "animation": "punch_low",
+      "red_pixels": 264,
+      "visible_sprite_pixels": 183
+    },
+    {
+      "animation": "kick_high",
+      "red_pixels": 400,
+      "visible_sprite_pixels": 234
+    },
+    {
+      "animation": "kick_low",
+      "red_pixels": 400,
+      "visible_sprite_pixels": 234
+    },
+    {
+      "animation": "crouch_punch_high",
+      "red_pixels": 210,
+      "visible_sprite_pixels": 50
+    },
+    {
+      "animation": "crouch_punch",
+      "red_pixels": 210,
+      "visible_sprite_pixels": 50
+    },
+    {
+      "animation": "crouch_kick_high",
+      "red_pixels": 338,
+      "visible_sprite_pixels": 109
+    },
+    {
+      "animation": "crouch_kick",
+      "red_pixels": 338,
+      "visible_sprite_pixels": 109
+    },
+    {
+      "animation": "uppercut",
+      "red_pixels": 420,
+      "visible_sprite_pixels": 108
+    },
+    {
+      "animation": "sweep",
+      "red_pixels": 372,
+      "visible_sprite_pixels": 203
+    },
+    {
+      "animation": "jump_punch",
+      "red_pixels": 264,
+      "visible_sprite_pixels": 141
+    },
+    {
+      "animation": "jump_punch_low",
+      "red_pixels": 264,
+      "visible_sprite_pixels": 141
+    },
+    {
+      "animation": "jump_kick",
+      "red_pixels": 345,
+      "visible_sprite_pixels": 237
+    },
+    {
+      "animation": "jump_kick_low",
+      "red_pixels": 345,
+      "visible_sprite_pixels": 237
+    },
+    {
+      "animation": "throw",
+      "red_pixels": 140,
+      "visible_sprite_pixels": 68
+    },
+    {
+      "animation": "special_2",
+      "red_pixels": 264,
+      "visible_sprite_pixels": 183
+    }
+  ],
+  "errors": [],
+  "warnings": [],
+  "gameplay_balance_verified": false
+}

@@ -1,0 +1,418 @@
+[
+  {
+    "material": "outline",
+    "tyler": [
+      14,
+      18,
+      21
+    ],
+    "opponent": [
+      14,
+      18,
+      21
+    ]
+  },
+  {
+    "material": "outline",
+    "tyler": [
+      36,
+      31,
+      31
+    ],
+    "opponent": [
+      36,
+      31,
+      31
+    ]
+  },
+  {
+    "material": "outline",
+    "tyler": [
+      48,
+      39,
+      35
+    ],
+    "opponent": [
+      48,
+      39,
+      35
+    ]
+  },
+  {
+    "material": "hair",
+    "tyler": [
+      49,
+      26,
+      22
+    ],
+    "opponent": [
+      49,
+      26,
+      22
+    ]
+  },
+  {
+    "material": "hair",
+    "tyler": [
+      85,
+      42,
+      30
+    ],
+    "opponent": [
+      85,
+      42,
+      30
+    ]
+  },
+  {
+    "material": "hair",
+    "tyler": [
+      104,
+      53,
+      36
+    ],
+    "opponent": [
+      104,
+      53,
+      36
+    ]
+  },
+  {
+    "material": "hair",
+    "tyler": [
+      125,
+      67,
+      45
+    ],
+    "opponent": [
+      125,
+      67,
+      45
+    ]
+  },
+  {
+    "material": "jacket",
+    "tyler": [
+      42,
+      26,
+      34
+    ],
+    "opponent": [
+      18,
+      35,
+      48
+    ]
+  },
+  {
+    "material": "jacket",
+    "tyler": [
+      77,
+      39,
+      51
+    ],
+    "opponent": [
+      34,
+      66,
+      85
+    ]
+  },
+  {
+    "material": "jacket",
+    "tyler": [
+      118,
+      60,
+      72
+    ],
+    "opponent": [
+      66,
+      114,
+      133
+    ]
+  },
+  {
+    "material": "pants",
+    "tyler": [
+      33,
+      30,
+      27
+    ],
+    "opponent": [
+      33,
+      30,
+      27
+    ]
+  },
+  {
+    "material": "pants",
+    "tyler": [
+      62,
+      50,
+      39
+    ],
+    "opponent": [
+      62,
+      50,
+      39
+    ]
+  },
+  {
+    "material": "pants",
+    "tyler": [
+      80,
+      64,
+      47
+    ],
+    "opponent": [
+      80,
+      64,
+      47
+    ]
+  },
+  {
+    "material": "skin",
+    "tyler": [
+      79,
+      59,
+      43
+    ],
+    "opponent": [
+      79,
+      59,
+      43
+    ]
+  },
+  {
+    "material": "skin",
+    "tyler": [
+      129,
+      98,
+      69
+    ],
+    "opponent": [
+      129,
+      98,
+      69
+    ]
+  },
+  {
+    "material": "skin",
+    "tyler": [
+      178,
+      142,
+      107
+    ],
+    "opponent": [
+      178,
+      142,
+      107
+    ]
+  },
+  {
+    "material": "skin",
+    "tyler": [
+      200,
+      164,
+      125
+    ],
+    "opponent": [
+      200,
+      164,
+      125
+    ]
+  },
+  {
+    "material": "cream",
+    "tyler": [
+      91,
+      86,
+      67
+    ],
+    "opponent": [
+      91,
+      86,
+      67
+    ]
+  },
+  {
+    "material": "cream",
+    "tyler": [
+      147,
+      141,
+      111
+    ],
+    "opponent": [
+      147,
+      141,
+      111
+    ]
+  },
+  {
+    "material": "cream",
+    "tyler": [
+      209,
+      204,
+      173
+    ],
+    "opponent": [
+      209,
+      204,
+      173
+    ]
+  },
+  {
+    "material": "cream",
+    "tyler": [
+      231,
+      227,
+      201
+    ],
+    "opponent": [
+      231,
+      227,
+      201
+    ]
+  },
+  {
+    "material": "gold",
+    "tyler": [
+      118,
+      79,
+      24
+    ],
+    "opponent": [
+      118,
+      79,
+      24
+    ]
+  },
+  {
+    "material": "gold",
+    "tyler": [
+      214,
+      167,
+      57
+    ],
+    "opponent": [
+      214,
+      167,
+      57
+    ]
+  },
+  {
+    "material": "ember",
+    "tyler": [
+      170,
+      67,
+      15
+    ],
+    "opponent": [
+      170,
+      67,
+      15
+    ]
+  },
+  {
+    "material": "ember",
+    "tyler": [
+      249,
+      183,
+      59
+    ],
+    "opponent": [
+      249,
+      183,
+      59
+    ]
+  },
+  {
+    "material": "nose",
+    "tyler": [
+      146,
+      71,
+      55
+    ],
+    "opponent": [
+      146,
+      71,
+      55
+    ]
+  },
+  {
+    "material": "blood",
+    "tyler": [
+      78,
+      6,
+      12
+    ],
+    "opponent": [
+      78,
+      6,
+      12
+    ]
+  },
+  {
+    "material": "blood",
+    "tyler": [
+      174,
+      16,
+      24
+    ],
+    "opponent": [
+      174,
+      16,
+      24
+    ]
+  },
+  {
+    "material": "blood",
+    "tyler": [
+      213,
+      31,
+      30
+    ],
+    "opponent": [
+      213,
+      31,
+      30
+    ]
+  },
+  {
+    "material": "highlight",
+    "tyler": [
+      247,
+      244,
+      225
+    ],
+    "opponent": [
+      247,
+      244,
+      225
+    ]
+  },
+  {
+    "material": "smoke",
+    "tyler": [
+      111,
+      113,
+      111
+    ],
+    "opponent": [
+      111,
+      113,
+      111
+    ]
+  },
+  {
+    "material": "smoke",
+    "tyler": [
+      153,
+      155,
+      149
+    ],
+    "opponent": [
+      153,
+      155,
+      149
+    ]
+  }
+]

@@ -26,7 +26,8 @@ signal targeting_changed(ability_index: int)
 enum Targeting { NONE, ABILITY, ATTACK, ITEM }
 
 ## Клавиши способностей, предметов, атаки и т.п. — из настроек (Settings.keys).
-const ABILITY_ACTIONS: Array[StringName] = [&"ability_1", &"ability_2", &"ability_3", &"ability_4"]
+## Пятая — доп. способность (у кого она есть, например подрыв зарядов).
+const ABILITY_ACTIONS: Array[StringName] = [&"ability_1", &"ability_2", &"ability_3", &"ability_4", &"ability_5"]
 const ITEM_ACTIONS: Array[StringName] = [&"item_1", &"item_2", &"item_3", &"item_4", &"item_5", &"item_6"]
 ## Двойное нажатие клавиши способности быстрее этого — применить на себя.
 const DOUBLE_TAP_TIME := 0.35

@@ -160,7 +160,7 @@ func _draw() -> void:
 	var heroes: Array[Hero] = []
 	for node in get_tree().get_nodes_in_group("units"):
 		var unit := node as Unit
-		if unit == null or unit.is_dead or unit is Fountain:
+		if unit == null or unit.is_dead or unit is Fountain or not unit.visible:
 			continue
 		if unit is Hero:
 			heroes.append(unit)

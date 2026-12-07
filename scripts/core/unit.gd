@@ -50,6 +50,8 @@ enum Stat {
 	DAMAGE_REDUCTION,
 	## Шанс, что атака юнита промахнётся (0.4 = 40%). Складывается, не больше 100%.
 	MISS_CHANCE,
+	## Усиление любого получаемого урона (0.5 = на 50% больше). Складывается.
+	DAMAGE_TAKEN,
 }
 
 enum State {
@@ -406,6 +408,7 @@ func take_damage(amount: float, source: Unit, damage_type: DamageType = DamageTy
 		DamageType.PURE:
 			pass
 	final_amount *= 1.0 - get_damage_reduction()
+	final_amount *= 1.0 + maxf(get_flat_bonus(Stat.DAMAGE_TAKEN), 0.0)
 	final_amount = minf(final_amount, health)
 	health -= final_amount
 	if source != null and is_instance_valid(source):

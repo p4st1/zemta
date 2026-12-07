@@ -1,0 +1,26 @@
+{
+  "size": [
+    480,
+    180
+  ],
+  "floor_y": 164,
+  "order": [
+    {
+      "file": "far.png",
+      "parallax": 0.35
+    },
+    {
+      "file": "architecture.png",
+      "parallax": 0.7
+    },
+    {
+      "file": "floor.png",
+      "parallax": 1
+    }
+  ],
+  "formula": "draw_x = -round(camera_x * parallax)",
+  "camera_x_range": [
+    0,
+    160
+  ]
+}

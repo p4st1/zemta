@@ -220,6 +220,7 @@ const HEROES := {
 	"authority": preload("res://scripts/heroes/authority.gd"),
 	"inkwell": preload("res://scripts/heroes/inkwell.gd"),
 	"hummingbird": preload("res://scripts/heroes/hummingbird.gd"),
+	"tyler": preload("res://scripts/heroes/tyler.gd"),
 }
 const DEFAULT_HERO := "arya"
 

@@ -1,0 +1,995 @@
+{
+  "image": "duel_5x7.png",
+  "line_height": 8,
+  "baseline": 7,
+  "lowercase_style": "small capitals",
+  "glyphs": {
+    "0": {
+      "x": 42,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "1": {
+      "x": 48,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "2": {
+      "x": 54,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "3": {
+      "x": 60,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "4": {
+      "x": 66,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "5": {
+      "x": 72,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "6": {
+      "x": 78,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "7": {
+      "x": 84,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "8": {
+      "x": 90,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "9": {
+      "x": 0,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    " ": {
+      "x": 0,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "A": {
+      "x": 6,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "B": {
+      "x": 12,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "C": {
+      "x": 18,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "D": {
+      "x": 24,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "E": {
+      "x": 30,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "F": {
+      "x": 36,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "G": {
+      "x": 42,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "H": {
+      "x": 48,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "I": {
+      "x": 54,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "J": {
+      "x": 60,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "K": {
+      "x": 66,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "L": {
+      "x": 72,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "M": {
+      "x": 78,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "N": {
+      "x": 84,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "O": {
+      "x": 90,
+      "y": 0,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "P": {
+      "x": 0,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Q": {
+      "x": 6,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "R": {
+      "x": 12,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "S": {
+      "x": 18,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "T": {
+      "x": 24,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "U": {
+      "x": 30,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "V": {
+      "x": 36,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "W": {
+      "x": 42,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "X": {
+      "x": 48,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Y": {
+      "x": 54,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Z": {
+      "x": 60,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "a": {
+      "x": 66,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "b": {
+      "x": 72,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "c": {
+      "x": 78,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "d": {
+      "x": 84,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "e": {
+      "x": 90,
+      "y": 8,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "f": {
+      "x": 0,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "g": {
+      "x": 6,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "h": {
+      "x": 12,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "i": {
+      "x": 18,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "j": {
+      "x": 24,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "k": {
+      "x": 30,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "l": {
+      "x": 36,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "m": {
+      "x": 42,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "n": {
+      "x": 48,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "o": {
+      "x": 54,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "p": {
+      "x": 60,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "q": {
+      "x": 66,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "r": {
+      "x": 72,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "s": {
+      "x": 78,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "t": {
+      "x": 84,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "u": {
+      "x": 90,
+      "y": 16,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "v": {
+      "x": 0,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "w": {
+      "x": 6,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "x": {
+      "x": 12,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "y": {
+      "x": 18,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "z": {
+      "x": 24,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "А": {
+      "x": 30,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Б": {
+      "x": 36,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "В": {
+      "x": 42,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Г": {
+      "x": 48,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Д": {
+      "x": 54,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Е": {
+      "x": 60,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ё": {
+      "x": 66,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ж": {
+      "x": 72,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "З": {
+      "x": 78,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "И": {
+      "x": 84,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Й": {
+      "x": 90,
+      "y": 24,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "К": {
+      "x": 0,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Л": {
+      "x": 6,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "М": {
+      "x": 12,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Н": {
+      "x": 18,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "О": {
+      "x": 24,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "П": {
+      "x": 30,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Р": {
+      "x": 36,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "С": {
+      "x": 42,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Т": {
+      "x": 48,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "У": {
+      "x": 54,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ф": {
+      "x": 60,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Х": {
+      "x": 66,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ц": {
+      "x": 72,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ч": {
+      "x": 78,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ш": {
+      "x": 84,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Щ": {
+      "x": 90,
+      "y": 32,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ъ": {
+      "x": 0,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ы": {
+      "x": 6,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ь": {
+      "x": 12,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Э": {
+      "x": 18,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Ю": {
+      "x": 24,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "Я": {
+      "x": 30,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "а": {
+      "x": 36,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "б": {
+      "x": 42,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "в": {
+      "x": 48,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "г": {
+      "x": 54,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "д": {
+      "x": 60,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "е": {
+      "x": 66,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ё": {
+      "x": 72,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ж": {
+      "x": 78,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "з": {
+      "x": 84,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "и": {
+      "x": 90,
+      "y": 40,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "й": {
+      "x": 0,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "к": {
+      "x": 6,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "л": {
+      "x": 12,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "м": {
+      "x": 18,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "н": {
+      "x": 24,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "о": {
+      "x": 30,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "п": {
+      "x": 36,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "р": {
+      "x": 42,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "с": {
+      "x": 48,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "т": {
+      "x": 54,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "у": {
+      "x": 60,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ф": {
+      "x": 66,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "х": {
+      "x": 72,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ц": {
+      "x": 78,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ч": {
+      "x": 84,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ш": {
+      "x": 90,
+      "y": 48,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "щ": {
+      "x": 0,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ъ": {
+      "x": 6,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ы": {
+      "x": 12,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ь": {
+      "x": 18,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "э": {
+      "x": 24,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "ю": {
+      "x": 30,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "я": {
+      "x": 36,
+      "y": 56,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "!": {
+      "x": 6,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "?": {
+      "x": 12,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    ":": {
+      "x": 18,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    ".": {
+      "x": 24,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    ",": {
+      "x": 30,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "-": {
+      "x": 36,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "+": {
+      "x": 42,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "/": {
+      "x": 48,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "(": {
+      "x": 54,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    ")": {
+      "x": 60,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    "<": {
+      "x": 66,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    },
+    ">": {
+      "x": 72,
+      "y": 64,
+      "width": 5,
+      "height": 7,
+      "advance": 6
+    }
+  }
+}

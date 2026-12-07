@@ -1,0 +1,96 @@
+{
+  "canvas": [
+    320,
+    180
+  ],
+  "window_9slice": {
+    "file": "window_9slice.png",
+    "corners": [
+      4,
+      4,
+      4,
+      4
+    ],
+    "stretch_center": true
+  },
+  "left": {
+    "portrait": [
+      4,
+      5,
+      24,
+      24
+    ],
+    "portrait_frame": [
+      3,
+      4,
+      26,
+      26
+    ],
+    "hp_frame": [
+      31,
+      7,
+      108,
+      12
+    ],
+    "hp_fill": [
+      33,
+      9,
+      104,
+      8
+    ],
+    "name": [
+      33,
+      22
+    ]
+  },
+  "right": {
+    "portrait": [
+      292,
+      5,
+      24,
+      24
+    ],
+    "portrait_frame": [
+      291,
+      4,
+      26,
+      26
+    ],
+    "hp_frame": [
+      181,
+      7,
+      108,
+      12
+    ],
+    "hp_fill": [
+      183,
+      9,
+      104,
+      8
+    ],
+    "name": [
+      183,
+      22
+    ]
+  },
+  "timer": {
+    "frame": [
+      144,
+      4,
+      32,
+      24
+    ],
+    "digits": [
+      149,
+      9
+    ]
+  },
+  "announcements": {
+    "center": [
+      160,
+      68
+    ],
+    "winner_name_y": 92,
+    "perfect_y": 113
+  }
+}

@@ -18,6 +18,8 @@ const SLOT_SIZE := 64.0
 const SLOT_GAP := 10.0
 const SLOTS_X := 262.0
 const SLOTS_Y := 12.0
+## Доп. способность (пятая) — маленький слот над панелью, у правого края ульты.
+const EXTRA_SLOT_SIZE := 40.0
 const BARS_X := 262.0
 const BARS_RIGHT := 694.0
 ## Инвентарь — 6 слотов (3 x 2) справа от способностей.
@@ -122,12 +124,17 @@ func _ready() -> void:
 	_panel.draw.connect(_draw_panel)
 	add_child(_panel)
 
-	for i in 4:
+	for i in 5:
 		var slot := AbilitySlot.new()
 		slot.hud = self
 		slot.ability_index = i
-		slot.position = Vector2(SLOTS_X + i * (SLOT_SIZE + SLOT_GAP), SLOTS_Y)
-		slot.size = Vector2(SLOT_SIZE, SLOT_SIZE)
+		if i < 4:
+			slot.position = Vector2(SLOTS_X + i * (SLOT_SIZE + SLOT_GAP), SLOTS_Y)
+			slot.size = Vector2(SLOT_SIZE, SLOT_SIZE)
+		else:
+			slot.position = Vector2(SLOTS_X + 4 * SLOT_SIZE + 3 * SLOT_GAP - EXTRA_SLOT_SIZE,
+					-EXTRA_SLOT_SIZE - 8.0)
+			slot.size = Vector2(EXTRA_SLOT_SIZE, EXTRA_SLOT_SIZE)
 		slot.mouse_entered.connect(func() -> void: _hovered_slot = i)
 		slot.mouse_exited.connect(func() -> void:
 			if _hovered_slot == i:
@@ -171,6 +178,8 @@ func _process(delta: float) -> void:
 	_panel.position = Vector2(roundf((screen.x - PANEL_SIZE.x) * 0.5), screen.y - PANEL_SIZE.y)
 	_panel.queue_redraw()
 	for slot in _slots:
+		# Пятый слот есть только у героев с доп. способностью.
+		slot.visible = hero != null and hero.get_ability(slot.ability_index) != null
 		slot.queue_redraw()
 	for item_slot in _item_slots:
 		item_slot.queue_redraw()
@@ -736,7 +745,9 @@ class AbilitySlot extends Control:
 			draw_string(font, Vector2(size.x - text_width - 3, size.y - 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10,
 					Color(0.55, 0.7, 1.0))
 
-		# Уровни — квадратики под значком.
+		# Уровни — квадратики под значком (у доп. способности их нет: уровень как у основной).
+		if ability_index >= 4:
+			return
 		var pip := 6.0
 		var gap := 3.0
 		var total := ability.max_level * pip + (ability.max_level - 1) * gap
