@@ -175,6 +175,7 @@ func _build_tree_visuals() -> void:
 # --- Навигация ---------------------------------------------------------------------
 
 func _bake_navigation() -> void:
+	WalkGrid.clear()
 	var navmesh := NavigationMesh.new()
 	navmesh.cell_size = NAV_CELL_SIZE
 	navmesh.cell_height = 0.25
@@ -207,6 +208,7 @@ func _bake_navigation() -> void:
 
 func _on_navigation_baked(navmesh: NavigationMesh) -> void:
 	var map := get_world_3d().navigation_map
+	WalkGrid.build(navmesh)
 	navigation_region = NavigationRegion3D.new()
 	navigation_region.name = "Navigation"
 	navigation_region.navigation_mesh = navmesh

@@ -519,11 +519,10 @@ func _step_by(velocity: Vector3) -> void:
 	global_position = target
 
 
-## Ближайшая к point точка проходимой земли (на высоте юнитов).
+## Ближайшая к point точка проходимой земли (на высоте юнитов). Внутри проходимой
+## земли отвечает сетка (WalkGrid), у кромки — навигационный сервер.
 func _on_navmesh(point: Vector3) -> Vector3:
-	var closest := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, point)
-	closest.y = 0.0
-	return closest
+	return WalkGrid.closest_point(get_world_3d().navigation_map, point)
 
 
 # --- Столкновения юнитов ---------------------------------------------------------------
@@ -748,7 +747,10 @@ func _walkable(direction: Vector3, reach: float) -> bool:
 	var distance := minf(WALKABLE_FIRST, reach)
 	while true:
 		var point := global_position + direction * distance
-		if _flat(_on_navmesh(point) - point).length() >= WALKABLE_TOLERANCE:
+		var cell := WalkGrid.state(point)
+		if cell == WalkGrid.OUTSIDE:
+			return false
+		if cell == WalkGrid.EDGE and _flat(_on_navmesh(point) - point).length() >= WALKABLE_TOLERANCE:
 			return false
 		if distance >= reach:
 			return true
@@ -773,10 +775,7 @@ func _separate() -> void:
 		return
 	var step := minf(shift.length(), SEPARATION_SPEED * _delta)
 	var target := global_position + shift.normalized() * step
-	var map := get_world_3d().navigation_map
-	target = NavigationServer3D.map_get_closest_point(map, target)
-	target.y = 0.0
-	global_position = target
+	global_position = _on_navmesh(target)
 
 
 ## Поворачивает юнита к точке с ограниченной скоростью. Возвращает оставшийся угол.

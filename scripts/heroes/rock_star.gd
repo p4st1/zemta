@@ -468,9 +468,7 @@ class RockRoll extends Ability:
 	func _roll_forward(delta: float) -> void:
 		var map := owner.get_world_3d().navigation_map
 		var next := owner.global_position + direction * owner.get_move_speed() * delta
-		next = NavigationServer3D.map_get_closest_point(map, next)
-		next.y = 0.0
-		owner.global_position = next
+		owner.global_position = WalkGrid.closest_point(map, next)
 		owner.is_moving = true
 
 	## Плавный поворот к точке клика.
@@ -492,8 +490,7 @@ class RockRoll extends Ability:
 	func _bounce_off_obstacles() -> void:
 		var map := owner.get_world_3d().navigation_map
 		var probe := owner.global_position + direction * PROBE_DISTANCE
-		var closest := NavigationServer3D.map_get_closest_point(map, probe)
-		closest.y = 0.0
+		var closest := WalkGrid.closest_point(map, probe)
 		probe.y = 0.0
 		if probe.distance_to(closest) < 0.15:
 			return

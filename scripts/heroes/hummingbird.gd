@@ -494,8 +494,7 @@ class SwiftDash extends Ability:
 		var travelled := PROBE_STEP
 		while travelled <= distance + 0.001:
 			var probe := from + direction * minf(travelled, distance)
-			var closest := NavigationServer3D.map_get_closest_point(map, probe)
-			closest.y = 0.0
+			var closest := WalkGrid.closest_point(map, probe)
 			probe.y = 0.0
 			if probe.distance_to(closest) > 0.15:
 				break
