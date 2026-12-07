@@ -115,7 +115,7 @@ func buy(row: int) -> bool:
 
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if hero == null or key == null or not key.pressed or key.echo:
+	if hero == null or key == null or not key.pressed or key.echo or GameChat.typing:
 		return
 	if key.physical_keycode == Settings.key(&"shop"):
 		toggle()

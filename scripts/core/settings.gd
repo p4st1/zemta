@@ -48,8 +48,9 @@ const KEY_ACTIONS := [
 ]
 const CAMERA_SPEED_MIN := 0.5
 const CAMERA_SPEED_MAX := 2.0
-## Эти клавиши назначить нельзя: Esc — пауза и отмена, модификаторы — Ctrl+клавиша и т.п.
-const RESERVED_KEYS := [KEY_ESCAPE, KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META, KEY_CAPSLOCK]
+## Эти клавиши назначить нельзя: Esc — пауза и отмена, Enter — чат, модификаторы —
+## Ctrl+клавиша и т.п.
+const RESERVED_KEYS := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_CTRL, KEY_SHIFT, KEY_ALT, KEY_META, KEY_CAPSLOCK]
 const KEY_NAMES := {
 	KEY_SPACE: "Пробел", KEY_TAB: "Tab", KEY_ENTER: "Enter", KEY_BACKSPACE: "Backspace",
 	KEY_QUOTELEFT: "`", KEY_MINUS: "-", KEY_EQUAL: "=",

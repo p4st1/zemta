@@ -433,6 +433,7 @@ func _fill_controls() -> void:
 		["%s / %s" % [Settings.key_name(&"stop"), Settings.key_name(&"hold")], "стоп / стоять на месте"],
 		["%s / %s" % [Settings.key_name(&"shop"), Settings.key_name(&"courier")], "магазин / курьер"],
 		[Settings.key_name(&"camera"), "камера к герою"],
+		["Enter", "чат"],
 		["=  /  −", "читы: уровень / обновить"],
 	]
 	for row in controls:

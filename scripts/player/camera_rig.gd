@@ -52,7 +52,7 @@ func _process(delta: float) -> void:
 		var speed := _height * PAN_SPEED_FACTOR * Settings.camera_speed
 		move_focus(Vector3(pan.x, 0.0, pan.y).normalized() * speed * delta)
 
-	if Input.is_physical_key_pressed(Settings.key(&"camera")):
+	if Input.is_physical_key_pressed(Settings.key(&"camera")) and not GameChat.typing:
 		center_on_target()
 
 	_height = lerpf(_height, _target_height, 1.0 - exp(-ZOOM_SMOOTHING * delta))
@@ -121,6 +121,8 @@ func _update_camera_transform() -> void:
 
 func _keyboard_pan() -> Vector2:
 	var pan := Vector2.ZERO
+	if GameChat.typing:
+		return pan
 	if Input.is_key_pressed(KEY_LEFT):
 		pan.x -= 1.0
 	if Input.is_key_pressed(KEY_RIGHT):

@@ -89,7 +89,7 @@ func choose(chair: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _question == null or not _question.is_open():
+	if _question == null or not _question.is_open() or GameChat.typing:
 		return
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:

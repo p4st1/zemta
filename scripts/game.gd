@@ -67,6 +67,7 @@ var hud_layer: CanvasLayer = null
 var last_hit_feedback: LastHitFeedback = null
 var hero_hud: HeroHud = null
 var minimap: Minimap = null
+var chat: GameChat = null
 var match_overlay: MatchOverlay = null
 
 var _args := {}
@@ -340,6 +341,10 @@ func _build_hud() -> void:
 	minimap.name = "Minimap"
 	hud_layer.add_child(minimap)
 	minimap.setup(map, camera_rig)
+	chat = GameChat.new()
+	chat.name = "Chat"
+	hud_layer.add_child(chat)
+	chat.setup(self)
 	match_overlay = MatchOverlay.new()
 	match_overlay.name = "MatchOverlay"
 	hud_layer.add_child(match_overlay)
