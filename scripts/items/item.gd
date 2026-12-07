@@ -35,7 +35,9 @@ func _init() -> void:
 
 ## Все предметы магазина, по порядку показа.
 static func catalog() -> Array[Item]:
-	return [HealingSalve.new(), ManaTea.new(), TeleportScroll.new(), Boots.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
+	return [HealingSalve.new(), ManaTea.new(), TeleportScroll.new(), Boots.new(),
+		Knife.new(), Glove.new(), AgilityKnife.new(), Cleaver.new(),
+		ChainMail.new(), VitalityAmulet.new(), ForgedGauntlet.new(), Swordfish.new()]
 
 
 ## Новый предмет по id (или null).
@@ -71,9 +73,25 @@ func has_state(_state: int) -> bool:
 
 # --- Значок -----------------------------------------------------------------------------
 
-## Рисует значок предмета в прямоугольнике (картинок пока нет — рисуем фигурами).
+## Картинки предметов: assets/items/icons/<id>.png (загружаются один раз на id).
+const ICON_DIR := "res://assets/items/icons/"
+static var _icons := {}  # id -> Texture2D или null
+
+
+func get_icon() -> Texture2D:
+	if not _icons.has(id):
+		var path := ICON_DIR + String(id) + ".png"
+		_icons[id] = load(path) if ResourceLoader.exists(path) else null
+	return _icons[id]
+
+
+## Рисует значок предмета в прямоугольнике: картинку, а если её нет — плашку цвета.
 func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-	canvas.draw_rect(rect, icon_color.darkened(0.6))
+	var icon := get_icon()
+	if icon != null:
+		canvas.draw_texture_rect(icon, rect, false)
+	else:
+		canvas.draw_rect(rect, icon_color.darkened(0.6))
 
 
 # =====================================================================================
@@ -108,16 +126,6 @@ class HealingSalve extends Item:
 			modifier.icon_color = icon_color
 		use_charge()
 
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.12, 0.22, 0.14))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		# Баночка с крышкой и красным крестом.
-		canvas.draw_rect(Rect2(c + Vector2(-12, -8) * s, Vector2(24, 22) * s), Color(0.85, 0.88, 0.8))
-		canvas.draw_rect(Rect2(c + Vector2(-14, -14) * s, Vector2(28, 7) * s), Color(0.3, 0.65, 0.3))
-		canvas.draw_rect(Rect2(c + Vector2(-2.5, -4) * s, Vector2(5, 14) * s), Color(0.85, 0.2, 0.2))
-		canvas.draw_rect(Rect2(c + Vector2(-7, 0.5) * s, Vector2(14, 5) * s), Color(0.85, 0.2, 0.2))
-
 
 ## Травяной чай: мана понемногу за несколько секунд. Урон от вражеского героя
 ## или башни сбивает восстановление.
@@ -147,25 +155,12 @@ class ManaTea extends Item:
 			modifier.icon_color = icon_color
 		use_charge()
 
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.1, 0.14, 0.26))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		# Кружка с синим чаем и паром.
-		canvas.draw_rect(Rect2(c + Vector2(-11, -6) * s, Vector2(20, 18) * s), Color(0.82, 0.82, 0.86))
-		canvas.draw_rect(Rect2(c + Vector2(-9, -4) * s, Vector2(16, 5) * s), Color(0.3, 0.55, 0.95))
-		canvas.draw_arc(c + Vector2(11, 3) * s, 5.0 * s, -PI * 0.5, PI * 0.5, 10, Color(0.82, 0.82, 0.86), 2.5 * s)
-		for k in 2:
-			var x := (-5.0 + k * 7.0) * s
-			canvas.draw_polyline(PackedVector2Array([c + Vector2(x, -9 * s), c + Vector2(x + 3 * s, -13 * s),
-				c + Vector2(x, -17 * s)]), Color(0.85, 0.9, 1.0, 0.8), 1.5 * s)
-
 
 # =====================================================================================
 # Предметы на характеристики: работают сами, пока лежат в инвентаре
 # =====================================================================================
 
-## Предмет с постоянной прибавкой к одной характеристике. Применять не нужно.
+## Предмет с постоянными прибавками к характеристикам. Применять не нужно.
 class StatItem extends Item:
 	func _init() -> void:
 		super()
@@ -193,23 +188,6 @@ class Boots extends StatItem:
 		values["speed"] = [SPEED * 100.0]
 		description = "+{speed} к скорости передвижения. Вторая пара не прибавляет."
 
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.18, 0.14, 0.10))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		var leather := Color(0.55, 0.33, 0.18)
-		# Голенище, носок, подошва и шнуровка.
-		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, -16) * s, c + Vector2(3, -16) * s,
-			c + Vector2(4, 4) * s, c + Vector2(15, 7) * s, c + Vector2(16, 13) * s, c + Vector2(-10, 13) * s]), leather)
-		canvas.draw_rect(Rect2(c + Vector2(-11, 12) * s, Vector2(28, 4) * s), Color(0.25, 0.16, 0.10))
-		canvas.draw_rect(Rect2(c + Vector2(-10, -17) * s, Vector2(14, 4) * s), Color(0.7, 0.5, 0.3))
-		for k in 3:
-			var y := (-9.0 + k * 5.0) * s
-			canvas.draw_line(c + Vector2(-5 * s, y), c + Vector2(1 * s, y + 2 * s), Color(0.9, 0.85, 0.7), 1.2 * s)
-		# Крылышко у пятки — знак скорости.
-		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, -6) * s, c + Vector2(-19, -11) * s,
-			c + Vector2(-16, -5) * s, c + Vector2(-19, -2) * s, c + Vector2(-9, 0) * s]), Color(0.95, 0.95, 0.9))
-
 
 ## Тесак: +урон.
 class Cleaver extends StatItem:
@@ -221,17 +199,6 @@ class Cleaver extends StatItem:
 		price = 500
 		_set_bonus(Unit.Stat.DAMAGE, "damage", 15.0)
 		description = "+{damage} к урону от атаки."
-
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.24, 0.12, 0.10))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		# Широкое лезвие наискосок и деревянная рукоять.
-		var blade := PackedVector2Array([c + Vector2(-14, 2) * s, c + Vector2(4, -16) * s,
-			c + Vector2(13, -7) * s, c + Vector2(-5, 11) * s])
-		canvas.draw_colored_polygon(blade, Color(0.82, 0.84, 0.88))
-		canvas.draw_line(c + Vector2(4, -16) * s, c + Vector2(13, -7) * s, Color(1, 1, 1), 1.5 * s)
-		canvas.draw_line(c + Vector2(-3, 9) * s, c + Vector2(-13, 19) * s, Color(0.5, 0.3, 0.15), 5.0 * s)
 
 
 ## Кольчуга: +броня.
@@ -245,20 +212,67 @@ class ChainMail extends StatItem:
 		_set_bonus(Unit.Stat.ARMOR, "armor", 5.0)
 		description = "+{armor} к броне: меньше урона от атак."
 
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.14, 0.16, 0.20))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		# Рубаха: туловище и рукава, сверху — сетка колечек.
-		var shirt := PackedVector2Array([c + Vector2(-8, -14) * s, c + Vector2(8, -14) * s,
-			c + Vector2(17, -6) * s, c + Vector2(12, 0) * s, c + Vector2(10, -3) * s,
-			c + Vector2(10, 15) * s, c + Vector2(-10, 15) * s, c + Vector2(-10, -3) * s,
-			c + Vector2(-12, 0) * s, c + Vector2(-17, -6) * s])
-		canvas.draw_colored_polygon(shirt, Color(0.6, 0.64, 0.7))
-		for row in 5:
-			for col in 4:
-				var p := c + Vector2(-6.0 + col * 4.0 + (2.0 if row % 2 == 1 else 0.0), -8.0 + row * 5.0) * s
-				canvas.draw_arc(p, 1.8 * s, 0.0, TAU, 8, Color(0.32, 0.35, 0.4), 1.0 * s)
+
+## Ножик: немного урона, дёшево.
+class Knife extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"knife"
+		display_name = "Ножик"
+		icon_color = Color(0.6, 0.45, 0.3)
+		price = 300
+		_set_bonus(Unit.Stat.DAMAGE, "damage", 10.0)
+		description = "+{damage} к урону от атаки."
+
+
+## Нож ловкости: +ловкость.
+class AgilityKnife extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"agility_knife"
+		display_name = "Нож ловкости"
+		icon_color = Color(0.3, 0.7, 0.35)
+		price = 450
+		_set_bonus(Unit.Stat.AGILITY, "agility", 10.0)
+		description = "+{agility} к ловкости."
+
+
+## Перчатка: +скорость атаки.
+class Glove extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"glove"
+		display_name = "Перчатка"
+		icon_color = Color(0.6, 0.4, 0.22)
+		price = 350
+		_set_bonus(Unit.Stat.ATTACK_SPEED, "attack_speed", 10.0)
+		description = "+{attack_speed} к скорости атаки."
+
+
+## Кованая перчатка: +сила.
+class ForgedGauntlet extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"forged_gauntlet"
+		display_name = "Кованая перчатка"
+		icon_color = Color(0.6, 0.25, 0.22)
+		price = 1000
+		_set_bonus(Unit.Stat.STRENGTH, "strength", 20.0)
+		description = "+{strength} к силе."
+
+
+## Рыба-меч: ловкость, скорость атаки и урон разом.
+class Swordfish extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"swordfish"
+		display_name = "Рыба-меч"
+		icon_color = Color(0.25, 0.45, 0.9)
+		price = 3200
+		_set_bonus(Unit.Stat.AGILITY, "agility", 35.0)
+		_set_bonus(Unit.Stat.ATTACK_SPEED, "attack_speed", 20.0)
+		_set_bonus(Unit.Stat.DAMAGE, "damage", 30.0)
+		description = "+{agility} к ловкости, +{attack_speed} к скорости атаки, +{damage} к урону."
 
 
 ## Амулет здоровья: +максимум здоровья.
@@ -271,16 +285,6 @@ class VitalityAmulet extends StatItem:
 		price = 500
 		_set_bonus(Unit.Stat.MAX_HEALTH, "health", 250.0)
 		description = "+{health} к максимуму здоровья."
-
-	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-		canvas.draw_rect(rect, Color(0.22, 0.08, 0.10))
-		var c := rect.get_center()
-		var s := rect.size.x / 44.0
-		# Шнурок и красный камень в золотой оправе.
-		canvas.draw_arc(c + Vector2(0, -6) * s, 13.0 * s, PI * 1.05, PI * 1.95, 16, Color(0.55, 0.4, 0.25), 1.5 * s)
-		canvas.draw_circle(c + Vector2(0, 5) * s, 10.0 * s, Color(0.95, 0.75, 0.3))
-		canvas.draw_circle(c + Vector2(0, 5) * s, 7.0 * s, Color(0.85, 0.15, 0.2))
-		canvas.draw_circle(c + Vector2(-2.5, 2.5) * s, 2.0 * s, Color(1.0, 0.7, 0.7))
 
 
 ## Восстановление от расходника: сбивается уроном от вражеского героя или башни.

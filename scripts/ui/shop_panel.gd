@@ -10,7 +10,10 @@ extends Control
 
 const BUTTON_HEIGHT := 30.0
 const BUTTON_GAP := 6.0
-const WINDOW_WIDTH := 330.0
+## Предметы — сеткой: COLUMNS столбцов по CELL_WIDTH.
+const COLUMNS := 2
+const CELL_WIDTH := 300.0
+const WINDOW_WIDTH := COLUMNS * CELL_WIDTH + 12.0
 const HEADER_HEIGHT := 58.0
 const ROW_HEIGHT := 56.0
 const ICON_SIZE := 44.0
@@ -133,7 +136,7 @@ func _process(_delta: float) -> void:
 	_button.size = Vector2(gold_size.x, BUTTON_HEIGHT)
 	_button.position = Vector2(screen.x - margin - gold_size.x,
 			screen.y - margin - gold_size.y - BUTTON_GAP - BUTTON_HEIGHT)
-	var height := HEADER_HEIGHT + _catalog.size() * ROW_HEIGHT + INFO_HEIGHT
+	var height := HEADER_HEIGHT + _grid_rows() * ROW_HEIGHT + INFO_HEIGHT
 	_window.size = Vector2(WINDOW_WIDTH, height)
 	# Окно — над кнопкой курьера (она стоит над кнопкой магазина).
 	var bottom := _button.position.y - BUTTON_GAP
@@ -179,12 +182,22 @@ func _on_window_input(event: InputEvent) -> void:
 	_window.accept_event()
 
 
+func _grid_rows() -> int:
+	return ceili(_catalog.size() / float(COLUMNS))
+
+
+## Номер предмета под точкой окна (-1 — мимо).
 func _row_at(point: Vector2) -> int:
 	var y := point.y - HEADER_HEIGHT
-	if y < 0.0:
+	var x := point.x - 6.0
+	if y < 0.0 or x < 0.0 or x >= COLUMNS * CELL_WIDTH:
 		return -1
-	var row := int(y / ROW_HEIGHT)
-	return row if row < _catalog.size() else -1
+	var index := int(y / ROW_HEIGHT) * COLUMNS + int(x / CELL_WIDTH)
+	return index if index < _catalog.size() else -1
+
+
+func _cell_origin(index: int) -> Vector2:
+	return Vector2(6.0 + (index % COLUMNS) * CELL_WIDTH, HEADER_HEIGHT + floori(float(index) / COLUMNS) * ROW_HEIGHT)
 
 
 func _draw_window() -> void:
@@ -201,11 +214,12 @@ func _draw_window() -> void:
 
 	for row in _catalog.size():
 		var item := _catalog[row]
-		var top := HEADER_HEIGHT + row * ROW_HEIGHT
-		var row_rect := Rect2(6.0, top, size.x - 12.0, ROW_HEIGHT - 4.0)
+		var origin := _cell_origin(row)
+		var top := origin.y
+		var row_rect := Rect2(origin.x, top, CELL_WIDTH - 4.0, ROW_HEIGHT - 4.0)
 		if row == _hovered_row:
 			_window.draw_rect(row_rect, Color(1, 1, 1, 0.06))
-		var icon_rect := Rect2(12.0, top + 4.0, ICON_SIZE, ICON_SIZE)
+		var icon_rect := Rect2(origin.x + 6.0, top + 4.0, ICON_SIZE, ICON_SIZE)
 		item.draw_icon(_window, icon_rect)
 		_window.draw_rect(icon_rect, COLOR_EDGE, false, 1.0)
 		var x := icon_rect.end.x + 12.0
@@ -219,13 +233,13 @@ func _draw_window() -> void:
 			_text(_window, ",  ".join(owned), Vector2(x, top + 40.0), 11, COLOR_DIM)
 		# Цена справа: красная, если не хватает золота.
 		var price_color := COLOR_GOLD if hero.gold >= item.price else COLOR_BAD
-		var price_x := size.x - 18.0
+		var price_x := row_rect.end.x - 10.0
 		_text(_window, str(item.price), Vector2(price_x, top + 31.0), 16, price_color, false, true)
 		var price_width := _font.get_string_size(str(item.price), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 		_window.draw_circle(Vector2(price_x - price_width - 10.0, top + 25.0), 6.0, COLOR_GOLD)
 
 	# Описание предмета под курсором.
-	var info_top := HEADER_HEIGHT + _catalog.size() * ROW_HEIGHT
+	var info_top := HEADER_HEIGHT + _grid_rows() * ROW_HEIGHT
 	_window.draw_line(Vector2(10.0, info_top), Vector2(size.x - 10.0, info_top), COLOR_EDGE, 1.0)
 	var info := "Наведите на предмет, чтобы прочитать о нём. Клик — купить."
 	if _hovered_row >= 0:

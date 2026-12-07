@@ -219,30 +219,3 @@ static func team_color(team: Unit.Team) -> Color:
 
 static func _flat_distance(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
-
-
-# --- Значок -------------------------------------------------------------------------------
-
-## Свёрнутый пергамент с синей печатью-вихрем.
-func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
-	canvas.draw_rect(rect, Color(0.10, 0.14, 0.24))
-	var c := rect.get_center()
-	var s := rect.size.x / 44.0
-	var paper := Color(0.93, 0.86, 0.68)
-	var shade := Color(0.72, 0.62, 0.44)
-	# Лист наискосок и два свёрнутых края.
-	var sheet := PackedVector2Array([c + Vector2(-13, -6) * s, c + Vector2(6, -15) * s,
-		c + Vector2(13, 6) * s, c + Vector2(-6, 15) * s])
-	canvas.draw_colored_polygon(sheet, paper)
-	canvas.draw_line(c + Vector2(-13, -6) * s, c + Vector2(6, -15) * s, shade, 5.0 * s)
-	canvas.draw_line(c + Vector2(-6, 15) * s, c + Vector2(13, 6) * s, shade, 5.0 * s)
-	canvas.draw_circle(c + Vector2(-13, -6) * s, 2.6 * s, paper)
-	canvas.draw_circle(c + Vector2(13, 6) * s, 2.6 * s, paper)
-	# Печать-вихрь.
-	canvas.draw_circle(c, 6.5 * s, Color(0.25, 0.55, 0.95))
-	var points := PackedVector2Array()
-	for k in 18:
-		var t := k / 17.0
-		var angle := t * TAU * 1.4
-		points.append(c + Vector2(cos(angle), sin(angle)) * (1.0 + 4.5 * t) * s)
-	canvas.draw_polyline(points, Color(0.85, 0.95, 1.0), 1.4 * s)
