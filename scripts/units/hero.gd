@@ -149,6 +149,7 @@ func _give_starting_items() -> void:
 	scroll.owner = self
 	scroll.charges = 1
 	items[INVENTORY_SIZE - 1] = scroll
+	invalidate_stats()
 
 func _physics_process(delta: float) -> void:
 	super(delta)
@@ -535,6 +536,7 @@ func remove_item(item: Item) -> void:
 	if slot == -1:
 		return
 	items[slot] = null
+	invalidate_stats()
 	if item.cooldown_left > 0.0:
 		_item_cooldowns[item.id] = maxf(_item_cooldowns.get(item.id, 0.0), item.cooldown_left)
 	if current_cast == item:
@@ -567,6 +569,7 @@ func _put_into(slots: Array, item: Item) -> void:
 		stack.charges += item.charges
 	else:
 		slots[slots.find(null)] = item
+	invalidate_stats()
 
 
 ## Тот же расходник, в который влезет ещё amount зарядов (или null).

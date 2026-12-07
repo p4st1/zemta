@@ -169,6 +169,7 @@ func steal_abilities(victim: Hero, duration: float) -> void:
 		abilities[i] = copy
 	_stolen_time_left = duration
 	stolen_from = victim.unit_name
+	invalidate_stats()
 	var badge := Modifier.new(&"stolen_faces", self, duration).named("Чужое лицо: " + victim.unit_name)
 	badge.icon_color = Color(0.55, 0.35, 0.75)
 	badge.icon = ICON_THOUSAND_FACES
@@ -188,6 +189,7 @@ func restore_abilities(with_sound := true) -> void:
 		_own_abilities[i] = null
 	_stolen_time_left = 0.0
 	stolen_from = ""
+	invalidate_stats()
 	var badge := Modifier.find_on(self, &"stolen_faces", self)
 	if badge != null:
 		remove_modifier(badge)

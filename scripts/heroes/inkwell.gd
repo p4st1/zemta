@@ -1046,6 +1046,7 @@ func _refresh_tentacles() -> void:
 			_missing_modifier.icon = ICON_CUT
 			_missing_modifier.apply_to(self)
 		_missing_modifier.percent_bonuses[Unit.Stat.MOVE_SPEED] = -SLOW_PER_MISSING * missing
+		invalidate_stats()
 		_missing_modifier.display_name = "Не хватает щупалец: %d (скорость −%d%%)" \
 			% [missing, roundi(SLOW_PER_MISSING * missing * 100.0)]
 	_update_tentacle_visuals()

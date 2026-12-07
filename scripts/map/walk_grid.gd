@@ -92,6 +92,18 @@ static func state(point: Vector3) -> int:
 	return EDGE
 
 
+## Проходима ли клетка точки (её центр на навмеше). Грубее state() у кромки (до полклетки),
+## зато без запроса к серверу — для прикидок вроде «есть ли дорога в эту сторону».
+static func cell_walkable(point: Vector3) -> bool:
+	if _cells.is_empty():
+		return true
+	var col := floori((point.x - ORIGIN) / CELL)
+	var row := floori((point.z - ORIGIN) / CELL)
+	if col < 0 or row < 0 or col >= SIZE or row >= SIZE:
+		return false
+	return _cells[row * SIZE + col] != 0
+
+
 ## Ближайшая к point точка проходимой земли (на высоте юнитов).
 static func closest_point(map: RID, point: Vector3) -> Vector3:
 	if state(point) == INSIDE:

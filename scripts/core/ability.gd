@@ -84,6 +84,9 @@ func can_level_up(hero_level: int) -> bool:
 func level_up() -> void:
 	level = mini(level + 1, max_level)
 	_on_level_changed()
+	# Пассивки — источники бонусов (Водяной танец): числа поменялись.
+	if owner != null and is_instance_valid(owner):
+		owner.invalidate_stats()
 
 
 ## Значение по текущему уровню (или по уровню for_level, если указан).

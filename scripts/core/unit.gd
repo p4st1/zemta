@@ -141,22 +141,56 @@ func _physics_process(delta: float) -> void:
 
 # --- Характеристики --------------------------------------------------------
 
+# Суммы бонусов и состояния спрашивают сотни раз за тик (скорость, броня, «оглушён ли»),
+# а меняются они редко. Поэтому они запоминаются до конца тика физики; любое изменение
+# эффектов, предметов или уровня способностей сбрасывает запомненное сразу
+# (invalidate_stats). Источник, чьи числа меняются сами по себе, обновится к следующему тику.
+var _stats_frame := -1
+var _flat_cache := {}
+var _percent_cache := {}
+var _state_cache := {}
+
+
+## Забыть запомненные бонусы и состояния: изменились эффекты, предметы или способности.
+func invalidate_stats() -> void:
+	_flat_cache.clear()
+	_percent_cache.clear()
+	_state_cache.clear()
+
+
+func _refresh_stats_cache() -> void:
+	var frame := Engine.get_physics_frames()
+	if frame != _stats_frame:
+		_stats_frame = frame
+		invalidate_stats()
+
+
 ## Все объекты, дающие бонусы. Наследники (герой) добавят сюда предметы.
 func get_bonus_sources() -> Array:
 	return modifiers
 
 
 func get_flat_bonus(stat: Stat) -> float:
+	_refresh_stats_cache()
+	var cached: Variant = _flat_cache.get(stat)
+	if cached != null:
+		return cached
 	var total := 0.0
 	for source in get_bonus_sources():
 		total += source.get_bonus(stat)
+	_flat_cache[stat] = total
 	return total
 
 
 func get_percent_bonus(stat: Stat) -> float:
+	_refresh_stats_cache()
+	var cached: Variant = _percent_cache.get(stat)
+	if cached != null:
+		return cached
 	var total := 0.0
 	for source in get_bonus_sources():
 		total += source.get_percent(stat)
+	_percent_cache[stat] = total
 	return total
 
 
@@ -243,10 +277,17 @@ func get_physical_multiplier() -> float:
 # --- Состояния --------------------------------------------------------------
 
 func has_state(state: State) -> bool:
+	_refresh_stats_cache()
+	var cached: Variant = _state_cache.get(state)
+	if cached != null:
+		return cached
+	var result := false
 	for source in get_bonus_sources():
 		if source.has_state(state):
-			return true
-	return false
+			result = true
+			break
+	_state_cache[state] = result
+	return result
 
 
 func is_stunned() -> bool:
@@ -464,6 +505,7 @@ func add_modifier(modifier) -> void:
 	if modifier.get("is_debuff") == true and is_debuff_immune():
 		return
 	modifiers.append(modifier)
+	invalidate_stats()
 	if modifier.has_method("on_applied"):
 		modifier.on_applied(self)
 
@@ -472,6 +514,7 @@ func remove_modifier(modifier) -> void:
 	if not modifiers.has(modifier):
 		return
 	modifiers.erase(modifier)
+	invalidate_stats()
 	if modifier.has_method("on_removed"):
 		modifier.on_removed(self)
 

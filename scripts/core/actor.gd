@@ -743,6 +743,8 @@ func _path_clear(direction: Vector3, reach: float, obstacles: Array[Actor], marg
 
 ## Не уведёт ли путь на reach вперёд с проходимой земли (в лес, в здание, в камень на
 ## линии). Проверяем не только конец: за маленьким препятствием земля снова проходима.
+## Это прикидка направления для обхода — у кромки хватает клетки сетки (WalkGrid),
+## а точно на проходимую землю шаг ставит _step_by.
 func _walkable(direction: Vector3, reach: float) -> bool:
 	var distance := minf(WALKABLE_FIRST, reach)
 	while true:
@@ -750,7 +752,8 @@ func _walkable(direction: Vector3, reach: float) -> bool:
 		var cell := WalkGrid.state(point)
 		if cell == WalkGrid.OUTSIDE:
 			return false
-		if cell == WalkGrid.EDGE and _flat(_on_navmesh(point) - point).length() >= WALKABLE_TOLERANCE:
+		if cell == WalkGrid.EDGE and not (WalkGrid.cell_walkable(point) if WalkGrid.is_ready() \
+				else _flat(_on_navmesh(point) - point).length() < WALKABLE_TOLERANCE):
 			return false
 		if distance >= reach:
 			return true
