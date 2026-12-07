@@ -247,20 +247,24 @@ func _draw_top_bar() -> void:
 ## мёртвый — серый, с отсчётом до возрождения. Свой герой — в золотой рамке.
 func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 	var tint := _portrait_color_of(other)
+	if other.is_dead:
+		tint = _grey(tint)
 	draw_polygon(PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end,
 			Vector2(rect.position.x, rect.end.y)]),
 			PackedColorArray([tint.darkened(0.45), tint.darkened(0.45), Color(0.05, 0.05, 0.07), Color(0.05, 0.05, 0.07)]))
 	var portrait: HeroPortrait = _portrait if other == hero else _mini_portraits.get(other)
 	if portrait != null:
 		# Портрет квадратный (лицо в центре), карточка — шире: берём среднюю полосу.
-		var texture := portrait.get_texture()
+		var texture := portrait.get_display_texture()
 		var source_size := Vector2(texture.get_size())
 		var band := source_size.x * rect.size.y / rect.size.x
 		var source := Rect2(0.0, (source_size.y - band) * 0.5, source_size.x, band)
-		draw_texture_rect_region(texture, rect, source, Color(0.35, 0.35, 0.35) if other.is_dead else Color.WHITE)
+		draw_texture_rect_region(texture, rect, source)
 	var edge := COLOR_DAWN if other.team == Unit.Team.DAWN else COLOR_DUSK
 	if other == hero:
 		edge = COLOR_XP
+	if other.is_dead:
+		edge = _grey(edge)
 	draw_rect(rect, edge, false, 2.0 if other == hero else 1.0)
 
 	# Уровень — в левом нижнем углу.
@@ -269,7 +273,7 @@ func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 	_text_centered(str(other.level), level_rect.get_center() + Vector2(0, 4.5), 11, COLOR_TEXT)
 
 	if other.is_dead:
-		draw_rect(rect, Color(0, 0, 0, 0.45))
+		draw_rect(rect, Color(0, 0, 0, 0.2))
 		_text_centered(str(ceili(other.respawn_time_left)), rect.get_center() + Vector2(0, 7.0), 20, COLOR_MESSAGE)
 
 	# Здоровье и мана под карточкой.
@@ -283,6 +287,12 @@ func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 			COLOR_HEALTH if friendly else COLOR_ENEMY_HEALTH)
 	draw_rect(mana_rect, Color(0, 0, 0, 0.7))
 	draw_rect(Rect2(mana_rect.position, Vector2(mana_rect.size.x * mana, mana_rect.size.y)), COLOR_MANA)
+
+
+## Тот же цвет без насыщенности (мёртвые в верхней панели).
+static func _grey(color: Color) -> Color:
+	var value := color.get_luminance()
+	return Color(value, value, value, color.a)
 
 
 ## Герои команды для верхней панели: свой — первым, остальные — по порядку появления.
@@ -457,8 +467,8 @@ func _draw_portrait(canvas: Control) -> void:
 			Vector2(rect.position.x, rect.end.y)]), PackedColorArray([top, top, bottom, bottom]))
 	if _portrait != null:
 		# Мёртвый — серый.
-		canvas.draw_texture_rect(_portrait.get_texture(), rect, false,
-				Color(0.35, 0.35, 0.35) if hero.is_dead else Color.WHITE)
+		canvas.draw_texture_rect(_portrait.get_display_texture(), rect, false,
+				Color(0.85, 0.85, 0.85) if hero.is_dead else Color.WHITE)
 	else:
 		_draw_star_portrait(canvas, rect)
 

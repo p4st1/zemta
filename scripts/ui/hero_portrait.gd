@@ -8,7 +8,10 @@ extends SubViewport
 ## Фон прозрачный: под ним интерфейс рисует свой градиент.
 ##
 ## Использование: var p := HeroPortrait.new(); add_child(p); p.setup(hero);
-##                потом рисовать p.get_texture().
+##                потом рисовать p.get_display_texture().
+##
+## Мёртвого героя на карте не видно, поэтому в момент смерти портрет «фотографируется»
+## и до возрождения показывается этот снимок — серым.
 
 ## Слой 20 (биты считаются с нуля).
 const PORTRAIT_LAYER := 1 << 19
@@ -38,14 +41,38 @@ var _height := 2.0
 var _measured := false
 var _retag_left := 0.0
 var _yaw := 0.0
+## Серый снимок портрета в момент смерти (пока герой мёртв).
+var _dead_texture: ImageTexture = null
 
 
 func setup(p_hero: Hero) -> void:
+	if hero != null and is_instance_valid(hero) and hero.died.is_connected(_on_hero_died):
+		hero.died.disconnect(_on_hero_died)
 	hero = p_hero
 	_measured = false
 	_retag_left = 0.0
+	_dead_texture = null
 	if hero != null:
 		_yaw = hero.global_rotation.y if hero.is_inside_tree() else 0.0
+		hero.died.connect(_on_hero_died)
+
+
+## Что рисовать: живой портрет, а у мёртвого — серый снимок.
+func get_display_texture() -> Texture2D:
+	if hero != null and is_instance_valid(hero) and hero.is_dead and _dead_texture != null:
+		return _dead_texture
+	return get_texture()
+
+
+## Модель сейчас спрячется — последний кадр портрета ещё в текстуре: снимаем и обесцвечиваем.
+func _on_hero_died(_unit: Unit, _killer: Unit) -> void:
+	var image := get_texture().get_image()
+	if image == null or image.is_empty():
+		_dead_texture = null
+		return
+	# Серый светлее обычного: зелёные и красные модели после обесцвечивания слишком тёмные.
+	image.adjust_bcs(1.35, 0.85, 0.0)
+	_dead_texture = ImageTexture.create_from_image(image)
 
 
 func _ready() -> void:

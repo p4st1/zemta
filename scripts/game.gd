@@ -36,6 +36,7 @@ const TEAM_SPAWN_SPREAD := 1.6
 const PREGAME_TIME := 30.0
 ## Рог начала матча (в 0:00, как в Dota).
 const MATCH_START_SOUND := preload("res://assets/sounds/match/match-start-warhorn-long.wav")
+const PLAYER_DEATH_SOUND := preload("res://assets/sounds/match/player-death-choir.wav")
 
 var map: MapBuilder = null
 var camera_rig: CameraRig = null
@@ -69,6 +70,8 @@ var hero_hud: HeroHud = null
 var minimap: Minimap = null
 var chat: GameChat = null
 var match_overlay: MatchOverlay = null
+## Проявление из чёрного в начале и эффект смерти своего героя.
+var screen_fx: ScreenFx = null
 
 var _args := {}
 
@@ -153,14 +156,22 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_match_started() -> void:
-	var horn := AudioStreamPlayer.new()
-	horn.name = "MatchStartHorn"
-	horn.stream = MATCH_START_SOUND
-	horn.volume_db = -3.0
-	add_child(horn)
-	horn.finished.connect(horn.queue_free)
-	horn.play()
+	_play_match_sound(&"MatchStartHorn", MATCH_START_SOUND, -3.0)
 	match_started.emit()
+
+
+func _on_player_hero_died(_hero: Unit, _killer: Unit) -> void:
+	_play_match_sound(&"PlayerDeathChoir", PLAYER_DEATH_SOUND, -3.0)
+
+
+func _play_match_sound(player_name: StringName, stream: AudioStream, volume_db: float) -> void:
+	var player := AudioStreamPlayer.new()
+	player.name = player_name
+	player.stream = stream
+	player.volume_db = volume_db
+	add_child(player)
+	player.finished.connect(player.queue_free)
+	player.play()
 
 
 ## 754.2 → «12:34», -12 → «-0:12».
@@ -180,6 +191,7 @@ func _on_navigation_baked() -> void:
 	add_child(creep_spawner)
 	creep_spawner.setup(units_root)
 	_spawn_heroes()
+	screen_fx.start(player_hero, _args.has("screenshot"))
 	map_ready.emit()
 	if _args.has("screenshot"):
 		_take_screenshot_and_quit(_args["screenshot"])
@@ -223,6 +235,7 @@ func _spawn_heroes() -> void:
 		_add_bot(hero)
 	enemy_hero = enemy_heroes[0]
 
+	player_hero.died.connect(_on_player_hero_died)
 	Settings.apply_to_player_hero(player_hero)
 	player_controller = PlayerController.new()
 	player_controller.name = "PlayerController"
@@ -350,6 +363,10 @@ func _build_hud() -> void:
 	match_overlay.name = "MatchOverlay"
 	hud_layer.add_child(match_overlay)
 	match_overlay.setup(self)
+	screen_fx = ScreenFx.new()
+	screen_fx.name = "ScreenFx"
+	add_child(screen_fx)
+	screen_fx.setup(hud_layer)
 
 
 # --- Отладка ----------------------------------------------------------------------------
