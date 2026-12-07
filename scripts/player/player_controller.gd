@@ -25,9 +25,9 @@ signal targeting_changed(ability_index: int)
 
 enum Targeting { NONE, ABILITY, ATTACK }
 
-const ABILITY_KEYS := [KEY_Q, KEY_W, KEY_E, KEY_R]
-## Слоты предметов 1–6 (верхний ряд цифр).
-const ITEM_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
+## Клавиши способностей, предметов, атаки и т.п. — из настроек (Settings.keys).
+const ABILITY_ACTIONS: Array[StringName] = [&"ability_1", &"ability_2", &"ability_3", &"ability_4"]
+const ITEM_ACTIONS: Array[StringName] = [&"item_1", &"item_2", &"item_3", &"item_4", &"item_5", &"item_6"]
 ## Двойное нажатие клавиши способности быстрее этого — применить на себя.
 const DOUBLE_TAP_TIME := 0.35
 ## Пока зажата ПКМ, приказ «идти» повторяется с таким интервалом.
@@ -168,12 +168,13 @@ func _confirm_ability_target(screen_position: Vector2) -> void:
 
 func _handle_key(event: InputEventKey) -> void:
 	var key := event.physical_keycode
-	var slot := ITEM_KEYS.find(key)
+	var action := Settings.action_for(key)
+	var slot := ITEM_ACTIONS.find(action)
 	if slot != -1:
 		use_item(slot)
 		get_viewport().set_input_as_handled()
 		return
-	var index := ABILITY_KEYS.find(key)
+	var index := ABILITY_ACTIONS.find(action)
 	if index != -1:
 		if event.ctrl_pressed or event.meta_pressed:
 			if hero.learn_ability(index):
@@ -184,18 +185,25 @@ func _handle_key(event: InputEventKey) -> void:
 			use_ability(index)
 		get_viewport().set_input_as_handled()
 		return
-	match key:
-		KEY_A:
+	match action:
+		&"attack":
 			cancel_targeting()
 			targeting = Targeting.ATTACK
 			Input.set_default_cursor_shape(Input.CURSOR_CROSS)
 			targeting_changed.emit(-1)
-		KEY_S:
+			get_viewport().set_input_as_handled()
+			return
+		&"stop":
 			cancel_targeting()
 			hero.order_stop()
-		KEY_H:
+			get_viewport().set_input_as_handled()
+			return
+		&"hold":
 			cancel_targeting()
 			hero.order_hold()
+			get_viewport().set_input_as_handled()
+			return
+	match key:
 		KEY_ESCAPE:
 			# Esc без выбора цели — не наш: его ловит меню паузы (MatchOverlay).
 			if targeting == Targeting.NONE:

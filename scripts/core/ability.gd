@@ -273,6 +273,11 @@ func modify_attack_damage(_target: Unit, damage: float) -> float:
 	return damage
 
 
+## Пассивки с критом: был ли крит в последнем modify_attack_damage. Сбрасывает флаг.
+func consume_crit() -> bool:
+	return false
+
+
 ## Пассивки: что-то сделать, когда атака героя попала (оглушение, замедление...).
 func on_attack_landed(_target: Unit, _damage: float) -> void:
 	pass

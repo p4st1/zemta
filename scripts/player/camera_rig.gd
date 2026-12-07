@@ -3,7 +3,7 @@ extends Node3D
 ## Камера в стиле классических MOBA: смотрит на карту сверху под углом.
 ##
 ## Управление:
-##   мышь у края экрана / стрелки — двигать камеру
+##   мышь у края экрана / стрелки — двигать камеру (вкл/выкл и скорость — Settings)
 ##   зажатое колёсико (средняя кнопка) — тянуть карту
 ##   колёсико — приблизить / отдалить
 ##   пробел — центрировать на герое (follow_target), удерживать — следовать за ним
@@ -49,10 +49,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	var pan := _keyboard_pan() + _edge_pan()
 	if pan != Vector2.ZERO:
-		var speed := _height * PAN_SPEED_FACTOR
+		var speed := _height * PAN_SPEED_FACTOR * Settings.camera_speed
 		move_focus(Vector3(pan.x, 0.0, pan.y).normalized() * speed * delta)
 
-	if Input.is_action_pressed("ui_select") or Input.is_key_pressed(KEY_SPACE):
+	if Input.is_physical_key_pressed(Settings.key(&"camera")):
 		center_on_target()
 
 	_height = lerpf(_height, _target_height, 1.0 - exp(-ZOOM_SMOOTHING * delta))
@@ -133,7 +133,7 @@ func _keyboard_pan() -> Vector2:
 
 
 func _edge_pan() -> Vector2:
-	if not edge_pan_enabled or _dragging or not DisplayServer.window_is_focused():
+	if not edge_pan_enabled or not Settings.edge_pan or _dragging or not DisplayServer.window_is_focused():
 		return Vector2.ZERO
 	var viewport := get_viewport()
 	var rect := viewport.get_visible_rect()

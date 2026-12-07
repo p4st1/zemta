@@ -244,7 +244,7 @@ func _change_scene(path: String) -> void:
 func _build_pause_panel() -> Control:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_EDGE, 28))
-	_place(panel, Control.PRESET_CENTER, Rect2(-190.0, -200.0, 380.0, 400.0))
+	_place(panel, Control.PRESET_CENTER, Rect2(-190.0, -235.0, 380.0, 470.0))
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override("separation", 14)
@@ -254,6 +254,7 @@ func _build_pause_panel() -> Control:
 	column.add_child(title)
 	column.add_child(_spacer(6.0))
 	column.add_child(_button("ПРОДОЛЖИТЬ", true, func() -> void: set_paused(false)))
+	column.add_child(_button("НАСТРОЙКИ", false, func() -> void: SettingsWindow.open_in(self)))
 	column.add_child(_button("СДАТЬСЯ", false, surrender))
 	column.add_child(_button("В ГЛАВНОЕ МЕНЮ", false, func() -> void: _change_scene(MENU_SCENE)))
 	column.add_child(_button("ВЫЙТИ ИЗ ИГРЫ", false, func() -> void: get_tree().quit()))

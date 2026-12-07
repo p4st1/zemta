@@ -86,7 +86,7 @@ const ROLL_ESCAPE_HEALTH := 0.35
 ## Сколько расходников держать в сумке (докупаются у фонтана, пока хватает золота).
 const SALVE_STOCK := 2
 const TEA_STOCK := 2
-## Предметы на характеристики — по очереди (здоровье, броня, урон), на лишнее золото.
+## Предметы на характеристики на лишнее золото: сначала сапоги, потом по очереди (здоровье, броня, урон).
 ## Два слота оставляем под мазь и чай.
 const STAT_ITEMS: Array[StringName] = [&"vitality_amulet", &"chain_mail", &"cleaver"]
 const CONSUMABLE_SLOTS := 2
@@ -350,12 +350,15 @@ func _shop() -> void:
 			continue
 		while _owned(want[0]) < want[1] and hero.get_buy_error(want[0]).is_empty():
 			hero.buy_item(want[0])
-	# Остаток — в характеристики: каждый раз того, чего у нас меньше всего.
+	# Остаток — в характеристики: сначала сапоги (одни), потом каждый раз того,
+	# чего у нас меньше всего.
 	while _stat_item_count() < hero.items.size() - CONSUMABLE_SLOTS:
 		var pick := STAT_ITEMS[0]
 		for item_id in STAT_ITEMS:
 			if _owned(item_id) < _owned(pick):
 				pick = item_id
+		if _owned(&"boots") == 0:
+			pick = &"boots"
 		if not hero.get_buy_error(pick).is_empty() or not hero.buy_item(pick):
 			break
 	_call_courier()
@@ -384,7 +387,7 @@ func _owned(item_id: StringName) -> int:
 
 
 func _stat_item_count() -> int:
-	var total := 0
+	var total := _owned(&"boots")
 	for item_id in STAT_ITEMS:
 		total += _owned(item_id)
 	return total

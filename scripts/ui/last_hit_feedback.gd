@@ -5,6 +5,8 @@ extends Node3D
 ##   добил врага (крипа или героя) — звон монет (случайный из COIN_SOUNDS), над целью
 ##                                   всплывает «+N» золотом и разлетаются монетки;
 ##   денай своего крипа            — над крипом всплывает «!» и короткий щелчок.
+## И криты всех героев (watch_crits) — над целью красная цифра урона «123!», её видно всем,
+## как в Dota.
 ##
 ## Звон монет — файлы в assets/sounds/last_hit/, щелчок деная синтезируется в коде.
 ## Видит и слышит это только сам игрок: эффекты подключаются к одному герою.
@@ -24,6 +26,11 @@ const COLOR_GOLD := Color(1.0, 0.80, 0.18)
 const COLOR_GOLD_OUTLINE := Color(0.30, 0.16, 0.02)
 const COLOR_DENY := Color(0.95, 0.95, 0.95)
 const COLOR_DENY_OUTLINE := Color(0.05, 0.05, 0.05)
+const COLOR_CRIT := Color(1.0, 0.22, 0.16)
+const COLOR_CRIT_OUTLINE := Color(0.22, 0.02, 0.0)
+const CRIT_FONT_SIZE := 44
+## Цифра крита — чуть ниже «+N», чтобы при добивании критом обе читались.
+const CRIT_SHIFT := Vector2(0.0, 40.0)
 
 const SAMPLE_RATE := 44100
 ## Варианты звона монет: на каждое добивание — случайный, один и тот же два раза подряд не звучит.
@@ -44,7 +51,7 @@ var _audio: AudioStreamPlayer = null
 var _coin_mesh: CylinderMesh = null
 ## Летящие монетки: {node, velocity, spin, age}.
 var _coins: Array[Dictionary] = []
-## Всплывающие надписи: {text, world, color, outline, size, age}.
+## Всплывающие надписи: {text, world, shift, color, outline, size, age}.
 var _popups: Array[Dictionary] = []
 var _canvas: PopupCanvas = null
 
@@ -64,6 +71,11 @@ func setup(p_hero: Hero, overlay: Node = null, above: Node = null) -> void:
 	overlay.add_child(_canvas)
 	if above != null and above.get_parent() == overlay:
 		overlay.move_child(_canvas, above.get_index() + 1)
+
+
+## Показывать криты этого героя (любой команды).
+func watch_crits(p_hero: Hero) -> void:
+	p_hero.critical_hit.connect(_on_critical_hit)
 
 
 func _ready() -> void:
@@ -132,6 +144,13 @@ func _on_denied(dead: Unit) -> void:
 	_play(_deny_sound, randf_range(0.95, 1.05))
 
 
+func _on_critical_hit(target: Unit, damage: float) -> void:
+	if target == null or not is_instance_valid(target) or damage < 1.0:
+		return
+	_spawn_label("%d!" % roundi(damage), _top_of(target), COLOR_CRIT, COLOR_CRIT_OUTLINE,
+		CRIT_FONT_SIZE, CRIT_SHIFT)
+
+
 func _top_of(unit: Unit) -> Vector3:
 	var height := 3.2 if unit is Hero else 2.2
 	return unit.global_position + Vector3.UP * height
@@ -140,9 +159,11 @@ func _top_of(unit: Unit) -> Vector3:
 # --- Всплывающая надпись ------------------------------------------------------------------
 # Рисуется в 2D поверх полосок здоровья, но привязана к точке в мире.
 
-func _spawn_label(text: String, at: Vector3, color: Color, outline: Color, font_size: int) -> void:
+func _spawn_label(text: String, at: Vector3, color: Color, outline: Color, font_size: int,
+		shift := Vector2.ZERO) -> void:
 	_popups.append({
-		text = text, world = at, color = color, outline = outline, size = font_size, age = 0.0,
+		text = text, world = at, shift = shift, color = color, outline = outline,
+		size = font_size, age = 0.0,
 	})
 
 
@@ -165,7 +186,7 @@ func _draw_popups(canvas: Control) -> void:
 		var world: Vector3 = popup.world + Vector3.UP * RISE_HEIGHT * (1.0 - pow(1.0 - t, 3.0))
 		if camera.is_position_behind(world):
 			continue
-		var point := camera.unproject_position(world)
+		var point: Vector2 = camera.unproject_position(world) + popup.shift
 		# «Хлопок»: быстро раздувается и чуть оседает.
 		var scale := 1.0
 		if age < POP_TIME:

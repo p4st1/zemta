@@ -5,8 +5,9 @@ extends Actor
 ## Поведение:
 ##   • Двигается «атакой с ходу» от точки к точке маршрута.
 ##   • Замечает врагов в радиусе обзора: сначала крипов, потом здания и героев.
-##   • Если вражеский герой атакует союзного героя рядом — крип переключается
-##     на обидчика («агро»).
+##   • Если вражеский герой рядом приказывает атаковать или бьёт нашего героя — крип
+##     переключается на обидчика («агро», AGGRO_TIME, каждый удар продлевает).
+##     Приказ этого героя атаковать своего же союзника (крипа) агро сбрасывает.
 ##   • Разобравшись с врагами, возвращается на маршрут.
 ##   • Тело исчезает через пару секунд после смерти.
 ##
@@ -55,6 +56,8 @@ var _attacking := false
 var _walk_phase := 0.0
 var _idle_phase := 0.0
 var _aggro_left := 0.0
+## На кого сейчас агро (null — ни на кого).
+var _aggro_target: Hero = null
 
 
 static func create(p_team: Unit.Team, p_type: CreepType, p_route: Array[Vector3]) -> Creep:
@@ -110,17 +113,11 @@ func _process(delta: float) -> void:
 # --- ИИ линии ------------------------------------------------------------------
 
 func _update_lane_ai() -> void:
-	# Агро: враг-герой бьёт нашего героя рядом — бросаем всё и бьём его.
-	var aggressor := find_hero_aggressor(AGGRO_RADIUS)
-	if aggressor != null and aggressor != attack_target:
-		order_attack(aggressor)
-		_aggro_left = AGGRO_TIME
-		return
 	# Агро на героя короткое: время вышло — снова выбираем цель как обычно (крипы важнее).
 	if _aggro_left > 0.0:
 		_aggro_left -= get_physics_process_delta_time()
-		if _aggro_left <= 0.0 and order == Order.ATTACK and order_target is Hero:
-			_go_to_waypoint()
+		if _aggro_left <= 0.0:
+			_end_aggro()
 			return
 
 	match order:
@@ -138,6 +135,49 @@ func _update_lane_ai() -> void:
 			# Дошли до конца маршрута (вражеский трон) — продолжаем атаку с ходу там же.
 			if attack_target == null:
 				_go_to_waypoint()
+
+
+# --- Агро -------------------------------------------------------------------------------
+
+## Вражеский герой aggressor напал на нашего героя victim: крипы команды victim рядом
+## с обидчиком бросают свои цели и бьют его.
+static func aggro_on(aggressor: Hero, victim: Hero) -> void:
+	if not aggressor.is_inside_tree():
+		return
+	for node in aggressor.get_tree().get_nodes_in_group("creeps"):
+		var creep := node as Creep
+		if creep == null or creep.is_dead or creep.team != victim.team:
+			continue
+		if creep.flat_distance_to(aggressor.global_position) <= AGGRO_RADIUS:
+			creep._start_aggro(aggressor)
+
+
+## Герой hero приказал атаковать своего союзника: вражеские крипы, сагрившиеся на него,
+## бросают его и выбирают цель заново (обычно — ближайшего крипа).
+static func drop_aggro_on(hero: Hero) -> void:
+	if not hero.is_inside_tree():
+		return
+	for node in hero.get_tree().get_nodes_in_group("creeps"):
+		var creep := node as Creep
+		if creep != null and not creep.is_dead and creep._aggro_target == hero:
+			creep._end_aggro()
+
+
+func _start_aggro(aggressor: Hero) -> void:
+	if not can_attack_target(aggressor):
+		return
+	_aggro_target = aggressor
+	_aggro_left = AGGRO_TIME
+	if order != Order.ATTACK or order_target != aggressor:
+		order_attack(aggressor)
+
+
+func _end_aggro() -> void:
+	var target := _aggro_target
+	_aggro_target = null
+	_aggro_left = 0.0
+	if order == Order.ATTACK and order_target == target:
+		_go_to_waypoint()
 
 
 func _go_to_waypoint() -> void:

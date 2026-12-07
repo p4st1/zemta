@@ -117,7 +117,7 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if hero == null or key == null or not key.pressed or key.echo:
 		return
-	if key.physical_keycode == KEY_B:
+	if key.physical_keycode == Settings.key(&"shop"):
 		toggle()
 		get_viewport().set_input_as_handled()
 	elif key.physical_keycode == KEY_ESCAPE and is_open:
@@ -134,7 +134,11 @@ func _process(_delta: float) -> void:
 			screen.y - margin - gold_size.y - BUTTON_GAP - BUTTON_HEIGHT)
 	var height := HEADER_HEIGHT + _catalog.size() * ROW_HEIGHT + INFO_HEIGHT
 	_window.size = Vector2(WINDOW_WIDTH, height)
-	_window.position = Vector2(screen.x - margin - WINDOW_WIDTH, _button.position.y - BUTTON_GAP - height)
+	# Окно — над кнопкой курьера (она стоит над кнопкой магазина).
+	var bottom := _button.position.y - BUTTON_GAP
+	if hud != null and hud.courier_button != null:
+		bottom -= CourierButton.HEIGHT + CourierButton.GAP
+	_window.position = Vector2(screen.x - margin - WINDOW_WIDTH, bottom - height)
 	_button.queue_redraw()
 	if is_open:
 		_window.queue_redraw()
@@ -157,7 +161,7 @@ func _draw_button() -> void:
 	var in_range := hero != null and hero.can_shop_here()
 	# Точка-индикатор: зелёная — у фонтана (покупки в сумку), серая — в тайник.
 	_button.draw_circle(Vector2(14.0, rect.size.y * 0.5), 4.0, COLOR_OK if in_range else COLOR_DIM)
-	_text(_button, "Магазин  (B)", Vector2(rect.size.x * 0.5 + 6.0, rect.size.y * 0.5 + 5.0), 14,
+	_text(_button, "Магазин  (%s)" % Settings.key_name(&"shop"), Vector2(rect.size.x * 0.5 + 6.0, rect.size.y * 0.5 + 5.0), 14,
 			COLOR_TEXT, true)
 
 
@@ -189,7 +193,7 @@ func _draw_window() -> void:
 	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_BACK)
 	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_EDGE, false, 1.0)
 	_text(_window, "Магазин", Vector2(14.0, 26.0), 18, COLOR_GOLD)
-	_text(_window, "B / Esc — закрыть", Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
+	_text(_window, "%s / Esc — закрыть" % Settings.key_name(&"shop"), Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
 	var in_range := hero.can_shop_here()
 	_text(_window, "У фонтана — покупки сразу в сумку" if in_range else "Далеко от фонтана — покупки в тайник",
 			Vector2(14.0, 46.0), 12, COLOR_OK if in_range else COLOR_STASH)

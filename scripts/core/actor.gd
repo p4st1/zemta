@@ -18,6 +18,8 @@ signal attack_started(target: Unit)
 signal attack_landed(target: Unit, damage: float)
 ## Атака долетела, но промахнулась (ослепление, чернила): урона и эффектов нет.
 signal attack_missed(target: Unit)
+## Попала критическая атака; damage — сколько урона прошло (после брони).
+signal critical_hit(target: Unit, damage: float)
 
 ## CAST — применение способности (обрабатывает наследник в _process_cast).
 enum Order { IDLE, MOVE, ATTACK, ATTACK_MOVE, HOLD, CAST }
@@ -123,6 +125,7 @@ func order_move(point: Vector3) -> void:
 
 
 func order_attack(target: Unit) -> void:
+	_on_attack_ordered(target)
 	if not can_attack_target(target):
 		# По союзнику, которого нельзя добить, ПКМ работает как «подойти».
 		if target != null and is_instance_valid(target) and target != self:
@@ -133,6 +136,12 @@ func order_attack(target: Unit) -> void:
 	order_target = target
 	attack_target = target
 	_set_order(Order.ATTACK)
+
+
+## Отдан приказ атаковать target (даже если атаковать его нельзя). Герои так тянут
+## и сбрасывают агро крипов (Hero).
+func _on_attack_ordered(_target: Unit) -> void:
+	pass
 
 
 func order_attack_move(point: Vector3) -> void:
@@ -266,15 +275,17 @@ func _cancel_windup() -> void:
 
 func _release_attack(target: Unit) -> void:
 	var damage := _compute_attack_damage(target)
+	var crit := _consume_crit()
 	if is_ranged:
 		Projectile.launch(self, target, projectile_speed, 0.0, DamageType.PHYSICAL,
-			func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage),
+			func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage, crit),
 			projectile_color, 0.18, projectile_style)
 	else:
-		_land_attack(target, damage)
+		_land_attack(target, damage, crit)
 
 
-func _land_attack(target: Unit, damage: float) -> void:
+## crit — атака критическая (см. _consume_crit): при попадании шлём critical_hit.
+func _land_attack(target: Unit, damage: float, crit := false) -> void:
 	if not Unit.is_valid_target(target):
 		return
 	var miss_chance := get_miss_chance()
@@ -291,11 +302,19 @@ func _land_attack(target: Unit, damage: float) -> void:
 		heal(dealt * lifesteal)
 	_on_attack_landed(target, dealt)
 	attack_landed.emit(target, dealt)
+	if crit:
+		critical_hit.emit(target, dealt)
 
 
 ## Переопределяется для критов и т.п.
 func _compute_attack_damage(_target: Unit) -> float:
 	return roll_attack_damage()
+
+
+## Был ли крит в последнем _compute_attack_damage (вызывается сразу после него).
+## Переопределяется героем: криты дают пассивки.
+func _consume_crit() -> bool:
+	return false
 
 
 ## Переопределяется для эффектов при ударе (оглушение, замедление...).

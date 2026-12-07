@@ -1,6 +1,7 @@
 class_name CourierButton
 extends Control
-## Кнопка курьера над кнопкой магазина: «Доставить (F)» и что курьер делает сейчас.
+## Кнопка курьера над кнопкой магазина: «Доставить (F)» и что курьер делает сейчас
+## (клавиша — из настроек, Settings.key(&"courier")).
 ##
 ## Клик или F — курьер забирает тайник у фонтана и везёт герою (Courier.order_deliver).
 ## Если нельзя (тайник пуст, курьер погиб, уже в пути) — сообщение внизу экрана.
@@ -58,7 +59,7 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if hero == null or key == null or not key.pressed or key.echo:
 		return
-	if key.physical_keycode == KEY_F:
+	if key.physical_keycode == Settings.key(&"courier"):
 		deliver()
 		get_viewport().set_input_as_handled()
 
@@ -88,7 +89,7 @@ func _draw_button() -> void:
 	_button.draw_rect(rect, COLOR_BACK.lerp(COLOR_READY, 0.12 if _hovered else 0.0))
 	_button.draw_rect(rect, COLOR_READY if ready else COLOR_EDGE, false, 1.0)
 	_draw_balloon(Vector2(16.0, rect.size.y * 0.5), ready)
-	_text("Доставить  (F)", Vector2(32.0, 17.0), 14, COLOR_TEXT if ready else COLOR_DIM)
+	_text("Доставить  (%s)" % Settings.key_name(&"courier"), Vector2(32.0, 17.0), 14, COLOR_TEXT if ready else COLOR_DIM)
 	_text("Курьер: " + courier.get_status_text(), Vector2(32.0, 32.0), 11, COLOR_DIM)
 
 

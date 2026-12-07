@@ -36,7 +36,6 @@ const PORTRAIT_SIZE := Vector2i(320, 180)
 const TILE_SIZE := Vector2(184, 104)
 ## Насколько высоким делаем любого героя на подиуме (они разного роста).
 const SHOWCASE_HEIGHT := 2.0
-const HOTKEYS := ["Q", "W", "E", "R"]
 
 enum Screen { HOME, HEROES }
 
@@ -66,6 +65,8 @@ var _mode_buttons := {}  # режим -> Button
 var _ally_row: Control = null
 var _ally_button: Button = null
 var _lineup_label: Label = null
+## Список «Управление» на главной (клавиши — из настроек, обновляется после их закрытия).
+var _controls_grid: GridContainer = null
 
 
 func _ready() -> void:
@@ -73,6 +74,8 @@ func _ready() -> void:
 	if _has_debug_args():
 		_start_game.call_deferred()
 		return
+	# Сохранённые настройки (окно, разрешение) — один раз при запуске игры.
+	Settings.ensure_loaded(get_window())
 	_title_font = SystemFont.new()
 	_title_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
 	_title_font.font_weight = 600
@@ -369,6 +372,11 @@ func _build_top_bar() -> void:
 		nav.add_child(button)
 		_nav_buttons[target] = button
 
+	var settings := _flat_button("НАСТРОЙКИ", 15)
+	_place(settings, Control.PRESET_TOP_RIGHT, Rect2(-260.0, 15.0, 128.0, 32.0))
+	settings.pressed.connect(_open_settings)
+	bar.add_child(settings)
+
 	var quit := _flat_button("ВЫХОД", 15)
 	_place(quit, Control.PRESET_TOP_RIGHT, Rect2(-120.0, 15.0, 96.0, 32.0))
 	quit.pressed.connect(func() -> void: get_tree().quit())
@@ -399,27 +407,49 @@ func _build_home() -> void:
 	column.add_child(_wrapped("Один на один на центральной линии. Добивайте крипов ради золота и опыта, " \
 		+ "ломайте башни и разрушьте вражеский трон.", 15, COLOR_TEXT))
 	column.add_child(_label("УПРАВЛЕНИЕ", 15, COLOR_GOLD_DIM, _title_font))
-	var controls := [
-		["ПКМ", "идти / атаковать"],
-		["A + ЛКМ", "атака с ходу"],
-		["Q W E R", "способности"],
-		["Ctrl + Q W E R", "изучить способность"],
-		["S / H", "стоп / стоять на месте"],
-		["Пробел", "камера к герою"],
-		["=  /  −", "читы: уровень / обновить"],
-	]
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 4)
-	for row in controls:
-		grid.add_child(_label(row[0], 14, COLOR_TEXT))
-		grid.add_child(_label(row[1], 14, COLOR_DIM))
-	column.add_child(grid)
+	_controls_grid = GridContainer.new()
+	_controls_grid.columns = 2
+	_controls_grid.add_theme_constant_override("h_separation", 18)
+	_controls_grid.add_theme_constant_override("v_separation", 4)
+	column.add_child(_controls_grid)
+	_fill_controls()
 
 	var home_play := _play_button(func() -> void: show_screen(Screen.HEROES), "ИГРАТЬ", "")
 	_home_play_sub = home_play.get_node("Sub") as Label
 	_home.add_child(home_play)
+
+
+## Список управления с клавишами из настроек.
+func _fill_controls() -> void:
+	for child in _controls_grid.get_children():
+		child.queue_free()
+	var abilities := " ".join(PackedStringArray([Settings.key_name(&"ability_1"), Settings.key_name(&"ability_2"),
+		Settings.key_name(&"ability_3"), Settings.key_name(&"ability_4")]))
+	var controls := [
+		["ПКМ", "идти / атаковать"],
+		["%s + ЛКМ" % Settings.key_name(&"attack"), "атака с ходу"],
+		[abilities, "способности"],
+		["Ctrl + " + abilities, "изучить способность"],
+		["%s / %s" % [Settings.key_name(&"stop"), Settings.key_name(&"hold")], "стоп / стоять на месте"],
+		["%s / %s" % [Settings.key_name(&"shop"), Settings.key_name(&"courier")], "магазин / курьер"],
+		[Settings.key_name(&"camera"), "камера к герою"],
+		["=  /  −", "читы: уровень / обновить"],
+	]
+	for row in controls:
+		_controls_grid.add_child(_label(row[0], 14, COLOR_TEXT))
+		_controls_grid.add_child(_label(row[1], 14, COLOR_DIM))
+
+
+func _open_settings() -> void:
+	var window := SettingsWindow.open_in(self)
+	if not window.closed.is_connected(_on_settings_closed):
+		window.closed.connect(_on_settings_closed)
+
+
+## Клавиши могли поменяться — обновляем подписи.
+func _on_settings_closed() -> void:
+	_fill_controls()
+	_fill_info(selected_hero)
 
 
 # =====================================================================================
@@ -773,7 +803,7 @@ func _make_ability_icon(ability: Ability, index: int) -> Control:
 	column.add_theme_constant_override("separation", 4)
 	var icon := AbilityIcon.new()
 	icon.ability = ability
-	icon.hotkey = HOTKEYS[index] if index < HOTKEYS.size() else ""
+	icon.hotkey = HeroHud.ability_key(index)
 	icon.custom_minimum_size = Vector2(80.0, 80.0)
 	icon.mouse_entered.connect(func() -> void: _show_tooltip(ability, icon))
 	icon.mouse_exited.connect(func() -> void: _tooltip.visible = false)

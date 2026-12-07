@@ -129,6 +129,7 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	add_to_group("heroes")
+	attack_started.connect(_on_attack_started_aggro)
 	_visual = _build_visual()
 	if _visual != null:
 		_visual.name = "Visual"
@@ -197,9 +198,16 @@ func get_flat_bonus(stat: Stat) -> float:
 ## Эффекты + предметы.
 func get_bonus_sources() -> Array:
 	var sources := modifiers.duplicate()
+	var unique_seen: Array[StringName] = []
 	for item in items:
-		if item != null:
-			sources.append(item)
+		if item == null:
+			continue
+		# Одинаковые «уникальные» предметы (сапоги) работают за один.
+		if (item as Item).is_unique:
+			if unique_seen.has((item as Item).id):
+				continue
+			unique_seen.append((item as Item).id)
+		sources.append(item)
 	return sources
 
 
@@ -313,6 +321,15 @@ func _compute_attack_damage(target: Unit) -> float:
 	return damage
 
 
+## Крит ли последняя рассчитанная атака: спрашиваем все способности (и сбрасываем у всех).
+func _consume_crit() -> bool:
+	var crit := false
+	for ability in abilities:
+		if ability.consume_crit():
+			crit = true
+	return crit
+
+
 ## Пассивные способности могут срабатывать при попадании (оглушение, замедление).
 func _on_attack_landed(target: Unit, damage: float) -> void:
 	super(target, damage)
@@ -346,6 +363,25 @@ func _earn_passive_gold(delta: float) -> void:
 		var whole := int(_gold_accumulator)
 		_gold_accumulator -= whole
 		add_gold(whole)
+
+
+# --- Агро крипов ---------------------------------------------------------------------
+
+## Приказ атаковать: вражеского героя — крипы рядом агрятся на нас; союзника — сагрившиеся
+## на нас крипы бросают нас (приём «сбросить агро», как в Dota).
+func _on_attack_ordered(target: Unit) -> void:
+	if target == null or not is_instance_valid(target) or target == self:
+		return
+	if target is Hero and is_enemy_of(target):
+		Creep.aggro_on(self, target)
+	elif target.team == team:
+		Creep.drop_aggro_on(self)
+
+
+## Удар по вражескому герою (и автоатакой тоже) снова тянет агро.
+func _on_attack_started_aggro(target: Unit) -> void:
+	if target is Hero and is_enemy_of(target):
+		Creep.aggro_on(self, target)
 
 
 # --- Предметы -----------------------------------------------------------------------

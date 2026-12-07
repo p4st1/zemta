@@ -20,6 +20,8 @@ var charges := 0
 var max_charges := 1
 var flat_bonuses := {}     # Unit.Stat -> float
 var percent_bonuses := {}  # Unit.Stat -> float
+## Бонусы не складываются: из нескольких одинаковых предметов работает один (сапоги).
+var is_unique := false
 
 
 func _init() -> void:
@@ -33,7 +35,7 @@ func _init() -> void:
 
 ## Все предметы магазина, по порядку показа.
 static func catalog() -> Array[Item]:
-	return [HealingSalve.new(), ManaTea.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
+	return [HealingSalve.new(), ManaTea.new(), Boots.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
 
 
 ## Новый предмет по id (или null).
@@ -173,6 +175,40 @@ class StatItem extends Item:
 	func _set_bonus(stat: int, key: String, amount: float) -> void:
 		flat_bonuses[stat] = amount
 		values[key] = [amount]
+
+
+## Сапоги: +скорость передвижения. Две пары не складываются.
+class Boots extends StatItem:
+	## Скорость в единицах мира; на экране — в сотых (0.45 → «+45»).
+	const SPEED := 0.45
+
+	func _init() -> void:
+		super()
+		id = &"boots"
+		display_name = "Сапоги"
+		icon_color = Color(0.55, 0.35, 0.2)
+		price = 500
+		is_unique = true
+		flat_bonuses[Unit.Stat.MOVE_SPEED] = SPEED
+		values["speed"] = [SPEED * 100.0]
+		description = "+{speed} к скорости передвижения. Вторая пара не прибавляет."
+
+	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
+		canvas.draw_rect(rect, Color(0.18, 0.14, 0.10))
+		var c := rect.get_center()
+		var s := rect.size.x / 44.0
+		var leather := Color(0.55, 0.33, 0.18)
+		# Голенище, носок, подошва и шнуровка.
+		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, -16) * s, c + Vector2(3, -16) * s,
+			c + Vector2(4, 4) * s, c + Vector2(15, 7) * s, c + Vector2(16, 13) * s, c + Vector2(-10, 13) * s]), leather)
+		canvas.draw_rect(Rect2(c + Vector2(-11, 12) * s, Vector2(28, 4) * s), Color(0.25, 0.16, 0.10))
+		canvas.draw_rect(Rect2(c + Vector2(-10, -17) * s, Vector2(14, 4) * s), Color(0.7, 0.5, 0.3))
+		for k in 3:
+			var y := (-9.0 + k * 5.0) * s
+			canvas.draw_line(c + Vector2(-5 * s, y), c + Vector2(1 * s, y + 2 * s), Color(0.9, 0.85, 0.7), 1.2 * s)
+		# Крылышко у пятки — знак скорости.
+		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-9, -6) * s, c + Vector2(-19, -11) * s,
+			c + Vector2(-16, -5) * s, c + Vector2(-19, -2) * s, c + Vector2(-9, 0) * s]), Color(0.95, 0.95, 0.9))
 
 
 ## Тесак: +урон.

@@ -54,7 +54,6 @@ const COLOR_LEARN := Color(1.0, 0.85, 0.35)
 const COLOR_MESSAGE := Color(1.0, 0.35, 0.30)
 const COLOR_DAWN := Color(0.40, 0.85, 0.40)
 const COLOR_DUSK := Color(0.90, 0.35, 0.30)
-const HOTKEYS := ["Q", "W", "E", "R"]
 ## Верхняя панель: в центре — время и счёт, по бокам — карточки героев команд.
 const TOP_CENTER_WIDTH := 200.0
 const TOP_CENTER_HEIGHT := 40.0
@@ -149,6 +148,13 @@ func _ready() -> void:
 				_hovered_item = -1)
 		_panel.add_child(item_slot)
 		_item_slots.append(item_slot)
+
+
+## Подпись клавиши способности (из настроек): «Q», «W»…
+static func ability_key(index: int) -> String:
+	if index < 0 or index >= PlayerController.ABILITY_ACTIONS.size():
+		return ""
+	return Settings.key_name(PlayerController.ABILITY_ACTIONS[index])
 
 
 func show_message(text: String) -> void:
@@ -343,7 +349,7 @@ func _draw_stash() -> void:
 	var back := Rect2(right - width - 6.0, top - 20.0, width + 12.0, STASH_SLOT_SIZE + 26.0)
 	draw_rect(back, Color(COLOR_PANEL, 0.92))
 	draw_rect(back, COLOR_PANEL_EDGE, false, 1.0)
-	draw_string(_font, Vector2(back.position.x + 6.0, top - 6.0), "Тайник — F: привезёт курьер",
+	draw_string(_font, Vector2(back.position.x + 6.0, top - 6.0), "Тайник — %s: привезёт курьер" % Settings.key_name(&"courier"),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COLOR_DIM)
 	for i in count:
 		var rect := Rect2(right - width + i * (STASH_SLOT_SIZE + STASH_SLOT_GAP), top, STASH_SLOT_SIZE, STASH_SLOT_SIZE)
@@ -385,7 +391,7 @@ func _draw_tooltip(ability: Ability, slot: Control) -> void:
 		lines.append(["Мана: %s    Перезарядка: %s с" % [_levels_text(ability.mana_costs, ability.max_level),
 				_levels_text(ability.cooldowns, ability.max_level)], 11, Color(0.6, 0.75, 1.0)])
 	if hero.can_learn(_slots.find(slot)):
-		lines.append(["Ctrl + %s — изучить" % HOTKEYS[_slots.find(slot)], 11, COLOR_LEARN])
+		lines.append(["Ctrl + %s — изучить" % ability_key(_slots.find(slot)), 11, COLOR_LEARN])
 	_draw_tooltip_box(lines, slot)
 
 
@@ -399,7 +405,7 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 	if item.is_passive():
 		lines.append(["Работает сам, пока лежит в сумке", 11, COLOR_DIM])
 	else:
-		lines.append(["Клавиша %d или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
+		lines.append(["Клавиша %s или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	_draw_tooltip_box(lines, slot)
 
 
@@ -693,8 +699,10 @@ class AbilitySlot extends Control:
 		draw_rect(rect, border, false, width)
 
 		# Клавиша — в левом верхнем углу, мана — в правом нижнем.
-		draw_rect(Rect2(1, 1, 15, 15), Color(0, 0, 0, 0.7))
-		draw_string(font, Vector2(4, 13), HeroHud.HOTKEYS[ability_index], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+		var key_text := HeroHud.ability_key(ability_index)
+		var key_width := maxf(15.0, font.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 6.0)
+		draw_rect(Rect2(1, 1, key_width, 15), Color(0, 0, 0, 0.7))
+		draw_string(font, Vector2(4, 13), key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
 		var mana_cost := ability.get_mana_cost(maxi(ability.level, 1))
 		if not ability.is_passive() and mana_cost > 0.0:
 			var text := str(roundi(mana_cost))
@@ -762,8 +770,8 @@ class ItemSlot extends Control:
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
-	func item_key() -> int:
-		return slot + 1
+	func item_key() -> String:
+		return Settings.key_name(PlayerController.ITEM_ACTIONS[slot])
 
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -792,8 +800,10 @@ class ItemSlot extends Control:
 				draw_string(font, Vector2(size.x - width - 3, size.y - 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
 						Color.WHITE)
 		# Клавиша — в левом верхнем углу.
-		draw_rect(Rect2(1, 1, 12, 13), Color(0, 0, 0, 0.6))
-		draw_string(hud._font, Vector2(3, 12), str(item_key()), HORIZONTAL_ALIGNMENT_LEFT, -1, 10,
+		var key_text := item_key()
+		var key_width := maxf(12.0, hud._font.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 5.0)
+		draw_rect(Rect2(1, 1, key_width, 13), Color(0, 0, 0, 0.6))
+		draw_string(hud._font, Vector2(3, 12), key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10,
 				Color(1, 1, 1, 0.85 if item != null else 0.4))
 
 

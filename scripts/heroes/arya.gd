@@ -191,9 +191,9 @@ func _learn_target(index: int) -> Ability:
 
 func _release_attack(target: Unit) -> void:
 	var damage := _compute_attack_damage(target)
-	var crit := needle != null and needle.consume_crit()
+	var crit := _consume_crit()
 	var projectile := Projectile.launch(self, target, projectile_speed, 0.0, DamageType.PHYSICAL,
-		func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage),
+		func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage, crit),
 		CRIT_COLOR if crit else DAGGER_COLOR, 0.12)
 	_dress_dagger(projectile, crit)
 	# Снаряд и кинжал в руке меняются местами в один игровой кадр.
@@ -505,7 +505,7 @@ class Needle extends Ability:
 			return damage * get_value("multiplier") / 100.0
 		return damage
 
-	## Был ли крит у последней рассчитанной атаки (для вида кинжала). Сбрасывает флаг.
+	## Был ли крит у последней рассчитанной атаки (вид кинжала, цифра крита). Сбрасывает флаг.
 	func consume_crit() -> bool:
 		var result := _crit_pending
 		_crit_pending = false

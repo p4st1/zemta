@@ -14,6 +14,8 @@ extends Node3D
 ##   --no-bot                 противник без бота (стоит на месте)
 
 signal map_ready
+## Отсчёт кончился (0:00): выходят крипы, звучит рог.
+signal match_started
 ## Игра окончена: трон одной из команд разрушен.
 signal game_over(winner: Unit.Team)
 
@@ -32,6 +34,8 @@ const TEAM_SPAWN_SPREAD := 1.6
 
 ## Время до первой волны крипов: часы матча стартуют с -0:30.
 const PREGAME_TIME := 30.0
+## Рог начала матча (в 0:00, как в Dota).
+const MATCH_START_SOUND := preload("res://assets/sounds/match/match-start-warhorn-long.wav")
 
 var map: MapBuilder = null
 var camera_rig: CameraRig = null
@@ -141,7 +145,21 @@ func _on_core_destroyed(loser: Unit.Team) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_map_ready and not is_game_over:
+		var before := match_time
 		match_time += delta
+		if before < 0.0 and match_time >= 0.0:
+			_on_match_started()
+
+
+func _on_match_started() -> void:
+	var horn := AudioStreamPlayer.new()
+	horn.name = "MatchStartHorn"
+	horn.stream = MATCH_START_SOUND
+	horn.volume_db = -3.0
+	add_child(horn)
+	horn.finished.connect(horn.queue_free)
+	horn.play()
+	match_started.emit()
 
 
 ## 754.2 → «12:34», -12 → «-0:12».
@@ -203,6 +221,7 @@ func _spawn_heroes() -> void:
 		_add_bot(hero)
 	enemy_hero = enemy_heroes[0]
 
+	Settings.apply_to_player_hero(player_hero)
 	player_controller = PlayerController.new()
 	player_controller.name = "PlayerController"
 	add_child(player_controller)
@@ -213,6 +232,9 @@ func _spawn_heroes() -> void:
 	last_hit_feedback.name = "LastHitFeedback"
 	add_child(last_hit_feedback)
 	last_hit_feedback.setup(player_hero, hud_layer, hud_layer.get_node("UnitBars"))
+	for hero: Hero in [player_hero, ally_hero] + enemy_heroes:
+		if hero != null:
+			last_hit_feedback.watch_crits(hero)
 	# Окно загадки Authority («два стула») — когда загадывают герою игрока.
 	var riddle_dialog := RiddleDialog.new()
 	riddle_dialog.name = "RiddleDialog"
