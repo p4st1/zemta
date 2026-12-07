@@ -28,11 +28,11 @@ const COLOR_DENY_OUTLINE := Color(0.05, 0.05, 0.05)
 const SAMPLE_RATE := 44100
 ## Варианты звона монет: на каждое добивание — случайный, один и тот же два раза подряд не звучит.
 const COIN_SOUNDS: Array[AudioStream] = [
-	preload("res://assets/sounds/last_hit/01-original-extended.wav"),
-	preload("res://assets/sounds/last_hit/02-bright-clatter.wav"),
-	preload("res://assets/sounds/last_hit/03-double-clink.wav"),
-	preload("res://assets/sounds/last_hit/04-soft-jingle.wav"),
-	preload("res://assets/sounds/last_hit/05-heavy-drop.wav"),
+	preload("res://assets/sounds/last_hit/01-original-extended-settled.wav"),
+	preload("res://assets/sounds/last_hit/02-bright-clatter-settled.wav"),
+	preload("res://assets/sounds/last_hit/03-double-clink-settled.wav"),
+	preload("res://assets/sounds/last_hit/04-soft-jingle-settled.wav"),
+	preload("res://assets/sounds/last_hit/05-heavy-drop-settled.wav"),
 ]
 
 var hero: Hero = null
