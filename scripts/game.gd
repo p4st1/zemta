@@ -8,7 +8,7 @@ extends Node3D
 ##   --focus=<x>,<z>          куда смотрит камера (по умолчанию — база Зари)
 ##   --height=<h>             высота камеры (18–46)
 ##   --time=<секунды>         начать матч с этого времени (например, 600 = 10:00)
-##   --hero=<arya|rock_star|authority|inkwell>  за кого играть (противник — другой герой)
+##   --hero=<arya|rock_star|authority|inkwell|hummingbird>  за кого играть (противник — другой герой)
 ##   --mode=<1v1|2v2>         режим: один на один или двое на двое (союзник и враги — боты)
 ##   --ally=<герой>           союзник в режиме 2v2 (по умолчанию — случайный)
 ##   --no-bot                 противник без бота (стоит на месте)
@@ -193,6 +193,7 @@ const HEROES := {
 	"rock_star": preload("res://scripts/heroes/rock_star.gd"),
 	"authority": preload("res://scripts/heroes/authority.gd"),
 	"inkwell": preload("res://scripts/heroes/inkwell.gd"),
+	"hummingbird": preload("res://scripts/heroes/hummingbird.gd"),
 }
 const DEFAULT_HERO := "arya"
 

@@ -8,7 +8,8 @@ extends RefCounted
 ##   SoundFx.play(unit, stream)          — один раз, звук едет вместе с юнитом;
 ##   SoundFx.play_at(node, point, stream) — один раз в точке мира (не двигается);
 ##   SoundFx.play_loop(unit, stream)     — петля на своём проигрывателе (вернёт его);
-##   SoundFx.fade_out(player, time)      — плавно убрать петлю и удалить проигрыватель.
+##   SoundFx.fade_out(player, time)      — плавно убрать петлю и удалить проигрыватель;
+##   SoundFx.variants([a, b, c])         — один звук из нескольких вариантов, без повтора подряд.
 
 ## На таком расстоянии звук звучит в полную громкость, дальше — тише.
 const UNIT_SIZE := 14.0
@@ -44,6 +45,15 @@ static func play_loop(unit: Node3D, stream: AudioStream, volume_db := 0.0) -> Au
 	unit.add_child(player)
 	player.play()
 	return player
+
+
+static func variants(streams: Array) -> AudioStreamRandomizer:
+	var randomizer := AudioStreamRandomizer.new()
+	randomizer.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	randomizer.random_pitch = 1.0
+	for stream: AudioStream in streams:
+		randomizer.add_stream(-1, stream)
+	return randomizer
 
 
 static func fade_out(player: AudioStreamPlayer3D, time: float) -> void:

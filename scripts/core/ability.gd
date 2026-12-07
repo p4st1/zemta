@@ -120,6 +120,16 @@ func is_on_cooldown() -> bool:
 	return cooldown_left > 0.0
 
 
+## Заряды (как у рывка Колибри): сколько сейчас. -1 — способность без зарядов.
+func get_charges() -> int:
+	return -1
+
+
+## Насколько готов следующий заряд (0..1).
+func get_charge_progress() -> float:
+	return 1.0
+
+
 func get_cooldown_fraction() -> float:
 	var total := get_cooldown()
 	return clampf(cooldown_left / total, 0.0, 1.0) if total > 0.0 else 0.0

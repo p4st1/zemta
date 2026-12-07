@@ -688,6 +688,17 @@ class AbilitySlot extends Control:
 			HeroHud._draw_text_centered(self, font, str(ceili(ability.cooldown_left)), rect.get_center() + Vector2(0, 8),
 					22, Color.WHITE)
 
+		# Заряды — число в правом верхнем углу и полоска до следующего заряда.
+		var charges := ability.get_charges()
+		if learned and charges >= 0:
+			var badge := Rect2(size.x - 17, 1, 16, 15)
+			draw_rect(badge, Color(0, 0, 0, 0.75))
+			HeroHud._draw_text_centered(self, font, str(charges), badge.get_center() + Vector2(0, 4), 12,
+					HeroHud.COLOR_LEARN if charges > 0 else Color(0.9, 0.4, 0.35))
+			var progress := ability.get_charge_progress()
+			if progress < 1.0:
+				draw_rect(Rect2(badge.position.x, badge.end.y, badge.size.x * progress, 2), HeroHud.COLOR_LEARN)
+
 		# Рамка: выбирается цель — яркая, пассивная — тонкая, обычная — средняя.
 		var border := HeroHud.COLOR_PANEL_EDGE.lightened(0.2)
 		var width := 2.0

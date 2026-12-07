@@ -77,12 +77,31 @@ const ABILITY_TAGS := {
 	&"ink_cloud": "cloud",
 	&"cut_tentacle": "self_heal",
 	&"wrap_ally": "wrap",
+	&"flower_bed": "flowers",
+	&"swift_dash": "dash",
+	&"nectar_rush": "rush",
+	&"frenzy": "frenzy",
 }
 ## Способности с магическим уроном — их усиливает «Запасной мозг» Rock Star.
 const MAGIC_ABILITIES: Array[StringName] = [&"riddle", &"humiliate", &"tentacle_grab"]
 ## «Рок-н-ролл»: врываемся, если враг не дальше этого; убегаем, если здоровья меньше.
 const ROLL_ENGAGE_DISTANCE := 7.0
 const ROLL_ESCAPE_HEALTH := 0.35
+## Колибри. Цветы при отступлении — если догоняющий не дальше этого.
+const FLOWERS_ESCAPE_DISTANCE := 6.0
+## Рывок прочь: враг не дальше этого и здоровья меньше доли.
+const DASH_ESCAPE_DISTANCE := 8.0
+const DASH_ESCAPE_HEALTH := 0.5
+## Рывок вдогонку: враг дальше удара на столько, но ближе DASH_CHASE_MAX.
+const DASH_CHASE_GAP := 2.5
+const DASH_CHASE_MAX := 6.5
+## Рывок только туда, куда Колибри уже смотрит (рывок летит вперёд по взгляду).
+const DASH_FACING := 0.8
+## «Нектарный прилив»: в драке, когда враг ближе этого; при отступлении — от погони.
+const RUSH_DISTANCE := 6.0
+## Ульта: враг слабее этой доли здоровья (или нас больше), сами не ниже FRENZY_MIN_HEALTH.
+const FRENZY_ENEMY_HEALTH := 0.55
+const FRENZY_MIN_HEALTH := 0.3
 ## Сколько расходников держать в сумке (докупаются у фонтана, пока хватает золота).
 const SALVE_STOCK := 2
 const TEA_STOCK := 2
@@ -160,6 +179,10 @@ func _think() -> void:
 		return
 	# Идёт применение способности — не мешаем.
 	if hero.order == Actor.Order.CAST:
+		return
+	# Колибри в «Неистовстве» сама бьёт цель — приказы всё равно не слушает.
+	if hero is Hummingbird and (hero as Hummingbird).frenzy.active:
+		_decide("неистовство")
 		return
 
 	# Схватило щупальце Inkwell — бьём щупальце (4 удара его ломают).
@@ -428,7 +451,7 @@ func _pending_regen(field: StringName) -> float:
 
 ## Применяет одну подходящую способность. true — приказ отдан.
 func _use_abilities(enemy: Hero, mode: String) -> bool:
-	for i in hero.abilities.size():
+	for i in _ability_order():
 		var ability := hero.get_ability(i)
 		if ability == null or not ability.can_cast():
 			continue
@@ -498,7 +521,74 @@ func _use_abilities(enemy: Hero, mode: String) -> bool:
 				var friend := _ally_to_wrap(ability, enemy)
 				if friend != null:
 					return _cast(i, friend, Vector3.ZERO, "спасаю союзника: " + ability.display_name)
+			"flowers":
+				if enemy == null:
+					continue
+				# В бою — под ноги врагу; при отступлении — между собой и догоняющим.
+				if mode == "fight" and distance < ability.get_cast_range() + 1.0:
+					return _cast(i, null, enemy.global_position, "цветы под врага: " + ability.display_name)
+				if mode == "retreat" and distance < FLOWERS_ESCAPE_DISTANCE:
+					var behind := hero.global_position + hero.global_position.direction_to(enemy.global_position) * 1.5
+					return _cast(i, null, behind, "цветы от погони: " + ability.display_name)
+			"dash":
+				if _should_dash(ability, enemy, mode, distance):
+					return _cast(i, null, Vector3.ZERO,
+						("рывок прочь: " if mode == "retreat" else "рывок вдогонку: ") + ability.display_name)
+			"rush":
+				if enemy != null and distance < RUSH_DISTANCE and (mode == "fight" or mode == "retreat"):
+					return _cast(i, null, Vector3.ZERO, "ускоряюсь: " + ability.display_name)
+			"frenzy":
+				if mode == "fight" and _should_frenzy(ability, enemy, distance):
+					return _cast(i, enemy, Vector3.ZERO, "неистовство: " + ability.display_name)
 	return false
+
+
+## В каком порядке перебирать способности. Колибри: цветы (обездвижить), сразу ульта —
+## пока на неё есть мана, потом прилив и рывок.
+func _ability_order() -> Array:
+	if hero is Hummingbird:
+		return [0, 3, 2, 1]
+	return range(hero.abilities.size())
+
+
+## Рывок Колибри летит туда, куда она смотрит. Прочь — когда уже бежит от врага
+## (смотрит от него); вдогонку — когда смотрит на убегающего. Последний заряд бережём для побега.
+func _should_dash(ability: Ability, enemy: Hero, mode: String, distance: float) -> bool:
+	if enemy == null or not hero.is_moving:
+		return false
+	var yaw := hero.rotation.y
+	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var to_enemy := hero.global_position.direction_to(enemy.global_position)
+	to_enemy.y = 0.0
+	to_enemy = to_enemy.normalized()
+	var dash := ability as Hummingbird.SwiftDash
+	# Путь упирается в дерево сразу — смысла нет.
+	var end := dash._find_end(hero.global_position, forward, ability.get_value("distance"))
+	if hero.flat_distance_to(end) < 2.0:
+		return false
+	match mode:
+		"retreat":
+			return distance < DASH_ESCAPE_DISTANCE and hero.get_health_fraction() < DASH_ESCAPE_HEALTH \
+				and forward.dot(-to_enemy) > DASH_FACING
+		"fight":
+			var spare := ability.get_charges() >= 2 or enemy.get_health_fraction() < KILL_HEALTH
+			return spare and distance > hero.get_attack_range() + DASH_CHASE_GAP \
+				and distance < DASH_CHASE_MAX and forward.dot(to_enemy) > DASH_FACING \
+				and _enemy_tower_covering(enemy.global_position, 0.5) == null
+	return false
+
+
+## Ульта Колибри: по ослабевшему врагу (или когда нас больше) и не под его башней.
+func _should_frenzy(ability: Ability, enemy: Hero, distance: float) -> bool:
+	if enemy == null or not ability.is_valid_target(enemy) or distance > ability.get_cast_range() + 0.5:
+		return false
+	if hero.get_health_fraction() < FRENZY_MIN_HEALTH:
+		return false
+	if _enemy_tower_covering(enemy.global_position, 0.5) != null:
+		return false
+	var ours := _allies_near(hero.global_position, TEAM_RADIUS).size() + 1
+	var theirs := _enemies_near(enemy.global_position, TEAM_RADIUS).size()
+	return enemy.get_health_fraction() < FRENZY_ENEMY_HEALTH or ours > theirs
 
 
 ## Отрезать щупальце ради лечения: когда лечение не пропадёт зря и щупалец хватает.
@@ -689,6 +779,11 @@ func _skill_priority() -> Array[int]:
 	if hero is Inkwell:
 		# Саппорт: качает Q/W/E поровну, при равенстве — Q, E, W.
 		return _balanced_priority([0, 2, 1])
+	if hero is Hummingbird:
+		# Цветы и рывок в первую очередь; прилив — одно очко к 4-му уровню (ускоряет и союзников).
+		if hero.get_ability(2).level == 0 and hero.get_ability(0).level >= 2 and hero.get_ability(1).level >= 1:
+			return [2, 0, 1]
+		return [0, 1, 2]  # цветы, рывок, прилив
 	return [0, 1, 2]
 
 
