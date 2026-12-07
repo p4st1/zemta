@@ -9,6 +9,7 @@ extends Node3D
 ##   пробел — центрировать на герое (follow_target), удерживать — следовать за ним
 ##
 ## Сам узел стоит в точке на земле, на которую смотрит камера (фокус).
+## Над фокусом — «уши» (AudioListener3D): звуки мира слышны относительно центра экрана.
 
 const MIN_HEIGHT := 18.0
 const MAX_HEIGHT := 46.0
@@ -24,12 +25,15 @@ const EDGE_MARGIN := 12
 const PAN_SPEED_FACTOR := 1.4
 ## Насколько фокус может подойти к краю карты.
 const BOUNDS_PADDING := 6.0
+## Высота «ушей» над фокусом: звук юнита в центре экрана не оглушает.
+const LISTENER_HEIGHT := 8.0
 
 @export var edge_pan_enabled := true
 ## За кем следить по пробелу (обычно — герой игрока).
 var follow_target: Node3D = null
 
 var camera: Camera3D
+var listener: AudioListener3D
 var _height := DEFAULT_HEIGHT
 var _target_height := DEFAULT_HEIGHT
 var _dragging := false
@@ -43,6 +47,12 @@ func _ready() -> void:
 	camera.far = 400.0
 	add_child(camera)
 	camera.make_current()
+	# Смотрят «уши» вдоль карты, как камера (вперёд — вверх по экрану), чтобы лево и право совпадали.
+	listener = AudioListener3D.new()
+	listener.name = "Listener"
+	listener.position = Vector3(0.0, LISTENER_HEIGHT, 0.0)
+	add_child(listener)
+	listener.make_current()
 	_update_camera_transform()
 
 

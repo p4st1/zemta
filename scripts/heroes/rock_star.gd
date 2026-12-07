@@ -8,6 +8,11 @@ extends Hero
 ##   E  Тяжёлые тычки   — (пассивная) доп. урон и замедление при ударе
 ##   R  Рок-н-ролл      — катается на камне, не может остановиться, отскакивает
 ##                        от препятствий и бьёт вражеских героев на ходу
+##
+## Звуки — assets/heroes/rock_star/sounds (SoundFx): шаги в такт ходьбе, удар правой
+## или левой при попадании, падение при смерти; Q — нырок и выход из-под камня,
+## W — бульканье мозга у цели, E — каменный акцент поверх удара; R — запрыгивание,
+## прокат по кругу, отскоки и удары поверх проката, торможение.
 
 const SKIN_COLOR := Color(0.86, 0.33, 0.2)
 const SKIN_DARK := Color(0.7, 0.22, 0.14)
@@ -26,6 +31,26 @@ const ICON_ROCK_ROLL := preload("res://assets/heroes/rock_star/rock_roll.png")
 
 var _star: Node3D = null
 var _rock: Node3D = null
+
+const SOUND_STEP_LEFT := preload("res://assets/heroes/rock_star/sounds/walk_step_left.wav")
+const SOUND_STEP_RIGHT := preload("res://assets/heroes/rock_star/sounds/walk_step_right.wav")
+const SOUND_HIT_LEFT := preload("res://assets/heroes/rock_star/sounds/attack_left_hit.wav")
+const SOUND_HIT_RIGHT := preload("res://assets/heroes/rock_star/sounds/attack_right_hit.wav")
+const SOUND_DEATH := preload("res://assets/heroes/rock_star/sounds/death_fall.wav")
+const SOUND_HIDE_ENTER := preload("res://assets/heroes/rock_star/sounds/q_hide_enter.wav")
+const SOUND_HIDE_EXIT := preload("res://assets/heroes/rock_star/sounds/q_hide_exit.wav")
+const SOUND_SPARE_BRAIN := preload("res://assets/heroes/rock_star/sounds/w_spare_brain.wav")
+const SOUND_HEAVY_HIT := preload("res://assets/heroes/rock_star/sounds/e_heavy_hit.wav")
+const SOUND_ROLL_START := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_start.wav")
+const SOUND_ROLL_LOOP := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_loop.wav")
+const SOUND_ROLL_BOUNCE := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_bounce.wav")
+const SOUND_ROLL_HIT := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_hit.wav")
+const SOUND_ROLL_STOP := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_stop.wav")
+## За сколько стихает прокат, когда катание кончилось.
+const ROLL_LOOP_FADE := 0.12
+## Касание земли в клипе walk (сек): левая и правая нога в самой нижней точке.
+const STEP_TIME_LEFT := 0.20
+const STEP_TIME_RIGHT := 0.55
 
 
 func _init() -> void:
@@ -57,6 +82,7 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	attack_started.connect(_on_attack_started_anim)
+	attack_landed.connect(_on_attack_landed_sound)
 	respawned.connect(_on_respawned_anim)
 	_animation.animation_finished.connect(_on_visual_animation_finished)
 	_play_visual(&"idle")
@@ -130,6 +156,7 @@ func _on_death(killer: Unit) -> void:
 	if is_rolling():
 		roll.stop_roll()
 	super(killer)
+	SoundFx.play_at(self, global_position, SOUND_DEATH)
 	if _animation != null:
 		_visual.show()
 		_star.show()
@@ -202,12 +229,16 @@ class HideModifier extends Modifier:
 	func on_applied(unit: Unit) -> void:
 		super(unit)
 		unit.order_stop()
+		SoundFx.play(unit, SOUND_HIDE_ENTER)
 		# Прятаться умеет не только звезда: «Под камнем» может украсть Арья.
 		if unit.has_method("set_hidden"):
 			unit.set_hidden(true)
 
+	## И по времени, и досрочно (повторное нажатие Q).
 	func on_removed(unit: Unit) -> void:
 		super(unit)
+		if not unit.is_dead:
+			SoundFx.play(unit, SOUND_HIDE_EXIT)
 		if unit.has_method("set_hidden"):
 			unit.set_hidden(false)
 
@@ -235,8 +266,10 @@ class SpareBrain extends Ability:
 		description = "Выдаёт союзнику (или себе) запасной мозг на {duration} сек: " \
 			+ "магический урон цели усиливается на {amp}%."
 
+	## Звук — у цели при каждом применении (повторное только продлевает эффект, но слышно).
 	func _on_cast(unit: Unit, _point: Vector3) -> void:
 		BrainModifier.new(owner, get_value("duration"), get_value("amp") / 100.0).apply_to(unit)
+		SoundFx.play(unit, SOUND_SPARE_BRAIN)
 
 
 class BrainModifier extends Modifier:
@@ -329,9 +362,12 @@ class HeavyPokes extends Ability:
 		return damage + get_value("damage")
 
 	func on_attack_landed(target: Unit, _damage: float) -> void:
-		if target.kind == Unit.Kind.BUILDING or not Unit.is_valid_target(target):
+		if target.kind == Unit.Kind.BUILDING:
 			return
-		Modifier.slow(owner, get_value("slow_duration"), get_value("slow") / 100.0).apply_to(target)
+		# Акцент звучит и на добивающем ударе, а замедлять мёртвого незачем.
+		SoundFx.play(owner, SOUND_HEAVY_HIT)
+		if Unit.is_valid_target(target):
+			Modifier.slow(owner, get_value("slow_duration"), get_value("slow") / 100.0).apply_to(target)
 
 
 # =====================================================================================
@@ -351,6 +387,8 @@ class RockRoll extends Ability:
 	var _time_left := 0.0
 	var _steer_point: Variant = null
 	var _speed_modifier: Modifier = null
+	## Звук проката (петля) — свой проигрыватель на всё время катания.
+	var _loop_player: AudioStreamPlayer3D = null
 
 	func _init() -> void:
 		id = &"rock_roll"
@@ -388,14 +426,22 @@ class RockRoll extends Ability:
 			.with_bonus(Unit.Stat.MOVE_SPEED, get_value("speed_bonus"))
 		_speed_modifier.apply_to(owner)
 		(owner as RockStar).set_rolling(true)
+		SoundFx.play(owner, SOUND_ROLL_START)
+		SoundFx.fade_out(_loop_player, 0.0)
+		_loop_player = SoundFx.play_loop(owner, SOUND_ROLL_LOOP)
 
 	func steer_towards(point: Vector3) -> void:
 		_steer_point = Vector3(point.x, 0.0, point.z)
 
+	## Прокат стихает; торможение слышно, если катание кончилось не смертью.
 	func stop_roll() -> void:
 		if not is_rolling:
 			return
 		is_rolling = false
+		SoundFx.fade_out(_loop_player, ROLL_LOOP_FADE)
+		_loop_player = null
+		if not owner.is_dead:
+			SoundFx.play(owner, SOUND_ROLL_STOP)
 		if _speed_modifier != null:
 			owner.remove_modifier(_speed_modifier)
 			_speed_modifier = null
@@ -458,6 +504,7 @@ class RockRoll extends Ability:
 		# После отскока прежний курс уже не актуален.
 		_steer_point = null
 		(owner as RockStar).bounce_punch()
+		SoundFx.play(owner, SOUND_ROLL_BOUNCE)
 
 	func _try_attack() -> void:
 		var hero := owner as RockStar
@@ -493,6 +540,10 @@ var _squash_tween: Tween = null
 var _pop_tween: Tween = null
 var _hidden := false
 var _punch_right := true
+## Каким кулаком идёт текущий удар (для звука попадания).
+var _strike_right := true
+## Позиция клипа walk в прошлом кадре: ловим, когда она проходит момент шага.
+var _walk_position := -1.0
 
 
 func set_hidden(hidden: bool) -> void:
@@ -561,6 +612,7 @@ func _animate(delta: float) -> void:
 	var clip := _animation.current_animation
 	if clip != &"attack_right" and clip != &"attack_left":
 		_play_locomotion()
+	_update_steps()
 
 	_blink_time -= delta
 	if _blink_time <= 0.0:
@@ -590,11 +642,38 @@ func _play_visual(clip: StringName, speed: float = 1.0) -> void:
 
 ## Кадр контакта должен совпадать с концом игрового замаха.
 func _on_attack_started_anim(_target: Unit) -> void:
+	_strike_right = _punch_right
+	_punch_right = not _punch_right
 	if _animation == null or is_rolling() or _hidden or is_dead:
 		return
-	var clip := &"attack_right" if _punch_right else &"attack_left"
-	_punch_right = not _punch_right
+	var clip := &"attack_right" if _strike_right else &"attack_left"
 	_play_visual(clip, STRIKE_TIME / maxf(get_attack_point_time(), 0.001))
+
+
+## На камне бьём не кулаком, а с налёта — свой звук столкновения.
+func _on_attack_landed_sound(_target: Unit, _damage: float) -> void:
+	if is_rolling():
+		SoundFx.play(self, SOUND_ROLL_HIT)
+	else:
+		SoundFx.play(self, SOUND_HIT_RIGHT if _strike_right else SOUND_HIT_LEFT)
+
+
+## Шаги: звук, когда клип walk проходит момент касания земли левой или правой ногой.
+func _update_steps() -> void:
+	if _animation.current_animation != &"walk":
+		_walk_position = -1.0
+		return
+	var now := _animation.current_animation_position
+	var before := _walk_position
+	_walk_position = now
+	if before < 0.0:
+		return
+	for step: Array in [[STEP_TIME_LEFT, SOUND_STEP_LEFT], [STEP_TIME_RIGHT, SOUND_STEP_RIGHT]]:
+		var time: float = step[0]
+		# Клип зациклен: после конца позиция начинается заново.
+		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
+		if crossed:
+			SoundFx.play(self, step[1])
 
 
 func _on_visual_animation_finished(clip: StringName) -> void:
