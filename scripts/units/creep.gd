@@ -26,6 +26,7 @@ const STATS := {
 	},
 }
 const MOVE_SPEED := 3.25
+const ACCELERATION_TIME := 0.25
 const AGGRO_RADIUS := 5.0
 ## Сколько секунд крип преследует героя, на которого сагрился, прежде чем вернуться к линии.
 const AGGRO_TIME := 2.5
@@ -82,6 +83,8 @@ static func create(p_team: Unit.Team, p_type: CreepType, p_route: Array[Vector3]
 	creep.projectile_color = TEAM_COLORS[p_team].trim
 	creep.projectile_style = &"arrow"
 	creep.base_move_speed = MOVE_SPEED
+	# Крипы трогаются с места с коротким разгоном — волна не «срывается» рывком.
+	creep.acceleration_time = ACCELERATION_TIME
 	creep.acquisition_range = 6.0
 	creep.collision_radius = stats.radius
 	creep.bounty_gold_min = stats.gold[0]
@@ -203,8 +206,6 @@ func _on_death(killer: Unit) -> void:
 	super(killer)
 	remove_from_group("units")
 	remove_from_group("creeps")
-	if _nav_agent != null:
-		_nav_agent.avoidance_enabled = false
 	# Ноги подкашиваются, тело валится ничком, руки обмякают, поднимается пыль,
 	# потом тело уходит под землю.
 	if _visual != null:
@@ -404,8 +405,9 @@ func _limb(pivot: Node3D, sides: int, r_top: float, r_bottom: float, length: flo
 func _animate(delta: float) -> void:
 	if _body == null or is_dead:
 		return
-	var speed := clampf(get_move_speed() / MOVE_SPEED, 0.5, 2.0)
-	if is_moving:
+	# Шаг — по реальной скорости: упёрся в соседа или ждёт за попутчиком — не шагает на месте.
+	var speed := clampf(visual_speed / MOVE_SPEED, 0.5, 2.0)
+	if is_walking():
 		_walk_phase += delta * 9.0 * speed
 		var swing := sin(_walk_phase)
 		_leg_left.rotation.x = swing * 0.6

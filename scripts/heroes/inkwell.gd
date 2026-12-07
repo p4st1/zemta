@@ -738,8 +738,9 @@ class WrapAlly extends Ability:
 			_ally_mod = null
 			return
 		ally = unit as Hero
+		# Сидит на спине союзника — с ним не сталкивается (PHASED).
 		_self_mod = Modifier.new(&"wrapping", owner, duration).named("Обвил союзника") \
-			.with_state(Unit.State.ROOTED)
+			.with_state(Unit.State.ROOTED).with_state(Unit.State.PHASED)
 		_self_mod.icon_color = icon_color
 		_self_mod.icon = ICON_WRAP
 		_self_mod.apply_to(owner)
@@ -1181,7 +1182,7 @@ func _animate(delta: float) -> void:
 	_anim_time += delta
 	var t := _anim_time
 	var blend := minf(1.0, delta * 10.0)
-	var moving := is_moving and _body.visible
+	var moving := is_walking() and _body.visible
 
 	var bob := 0.0
 	var lean := 0.0
@@ -1191,7 +1192,7 @@ func _animate(delta: float) -> void:
 	var wave_amp := 0.07
 	if moving:
 		# Ползёт: щупальца гребут волной, мантия покачивается вперёд-назад.
-		var pace := clampf(get_move_speed() / 2.9, 0.6, 1.6)
+		var pace := clampf(visual_speed / 2.9, 0.6, 1.6)
 		_walk_phase += delta * 6.5 * pace
 		bob = absf(sin(_walk_phase)) * 0.07
 		lean = -0.16 + sin(_walk_phase * 2.0) * 0.04

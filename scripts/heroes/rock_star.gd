@@ -629,9 +629,9 @@ func _animate(delta: float) -> void:
 func _play_locomotion() -> void:
 	if is_rolling():
 		_play_visual(&"roll")
-	elif is_moving:
+	elif is_walking():
 		_play_visual(&"walk")
-		_animation.speed_scale = get_move_speed() / WALK_REFERENCE_SPEED
+		_animation.speed_scale = maxf(visual_speed, 1.0) / WALK_REFERENCE_SPEED
 	else:
 		_play_visual(&"idle")
 

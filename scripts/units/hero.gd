@@ -639,8 +639,6 @@ func _on_death(killer: Unit) -> void:
 	deaths += 1
 	add_gold(-DEATH_GOLD_LOSS_PER_LEVEL * level)
 	respawn_time_left = get_respawn_time()
-	if _nav_agent != null:
-		_nav_agent.avoidance_enabled = false
 	if _visual != null:
 		_visual.visible = false
 
@@ -655,8 +653,6 @@ func respawn() -> void:
 	respawn_time_left = 0.0
 	global_position = get_respawn_point()
 	revive()
-	if _nav_agent != null:
-		_nav_agent.avoidance_enabled = true
 	if _visual != null:
 		_visual.visible = true
 	respawned.emit(self)

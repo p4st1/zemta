@@ -32,8 +32,16 @@ const ARRIVE_DISTANCE := 0.2
 const WINDUP_RANGE_BUFFER := 0.75
 ## Отклонение (рад), при котором юнит уже может начать атаку.
 const ATTACK_FACING_TOLERANCE := 0.4
-## Если надо развернуться сильнее этого угла — сначала поворот на месте.
+## Если надо развернуться сильнее этого угла — сначала поворот на месте. Меньше — юнит
+## идёт туда, куда смотрит, и доворачивает на ходу (дугой), притормаживая на крутом повороте.
 const TURN_IN_PLACE_ANGLE := 1.5
+## Рядом соседи и прямо по взгляду не пройти — на месте доворачиваем уже с этого угла.
+const TURN_TIGHT_ANGLE := 0.2
+## Сглаживание видимой скорости (для анимации шагов): чем больше, тем быстрее догоняет.
+const VISUAL_SPEED_SMOOTHING := 12.0
+## Анимация шага включается выше этой видимой скорости и выключается ниже второй.
+const WALK_START_SPEED := 0.6
+const WALK_STOP_SPEED := 0.3
 ## В режиме покоя юнит преследует автоцель не дальше (радиус обзора * это число) от места стоянки.
 const IDLE_LEASH := 1.5
 ## Своего крипа можно добить, если у него меньше этой доли здоровья.
@@ -54,6 +62,13 @@ var order_target: Unit = null
 ## Кого юнит бьёт прямо сейчас (по приказу или сам выбрал).
 var attack_target: Unit = null
 var is_moving := false
+## Реальная скорость за последний кадр (с учётом упоров в соседей, рывков, толчков), м/с.
+var actual_velocity := Vector3.ZERO
+## Сглаженная реальная скорость — по ней анимации решают, идёт ли юнит и как быстро.
+## Упёрся в соседа — ноги не бегут на месте.
+var visual_speed := 0.0
+## Время разгона с места до полной скорости (0 — сразу, как у героев в Dota).
+var acceleration_time := 0.0
 
 var _idle_anchor := Vector3.ZERO
 var _in_windup := false
@@ -65,6 +80,10 @@ var _delta := 0.0
 var _desired_velocity := Vector3.ZERO
 var _nav_agent: NavigationAgent3D = null
 var _last_nav_target := Vector3.INF
+var _last_position := Vector3.INF
+var _walking := false
+## Доля скорости при разгоне (0..1).
+var _speed_ramp := 0.0
 
 static var _nav_cache_frame := -1
 static var _nav_cache_value := false
@@ -80,6 +99,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	super(delta)
 	_delta = delta
+	_track_velocity(delta)
 	_desired_velocity = Vector3.ZERO
 	if is_dead:
 		_apply_movement()
@@ -394,11 +414,34 @@ func _move_to(point: Vector3) -> bool:
 		direction = _flat(point - global_position)
 	if direction.length_squared() < 0.0001:
 		return true
-	direction = direction.normalized()
+	var wanted := direction.normalized()
+	direction = _steer(wanted, point)
+	if direction == Vector3.ZERO:
+		# Пути нет — стоим лицом к цели.
+		_face_towards(global_position + wanted)
+		return false
 	var angle_left := _face_towards(global_position + direction)
-	var speed := 0.0 if angle_left > TURN_IN_PLACE_ANGLE else get_move_speed()
-	_desired_velocity = direction * speed
+	# Идём туда, куда уже смотрим: поворот на ходу даёт дугу, а не скольжение боком.
+	var turn_factor := 0.0 if angle_left > TURN_IN_PLACE_ANGLE else maxf(cos(angle_left), 0.0)
+	var forward := Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
+	# В тесноте (окружили, протискиваемся в щель) сначала доворачиваем на месте:
+	# дуга по взгляду увела бы в соседа.
+	if turn_factor > 0.0 and angle_left > TURN_TIGHT_ANGLE and not _forward_clear(forward):
+		turn_factor = 0.0
+	var ramp := 1.0
+	if acceleration_time > 0.0:
+		_speed_ramp = move_toward(_speed_ramp, 1.0, _delta / acceleration_time)
+		ramp = _speed_ramp
+	_desired_velocity = forward * get_move_speed() * turn_factor * ramp
 	return false
+
+
+## Свободно ли прямо по взгляду на короткий шаг (для дуги в тесноте).
+func _forward_clear(forward: Vector3) -> bool:
+	if not blocks_movement():
+		return true
+	var obstacles := _steer_obstacles(forward, STEER_SHORT_LOOKAHEAD)
+	return obstacles.is_empty() or _path_clear(forward, STEER_SHORT_LOOKAHEAD, obstacles, 0.0)
 
 
 func _next_path_point(point: Vector3) -> Vector3:
@@ -413,38 +456,299 @@ func _next_path_point(point: Vector3) -> Vector3:
 
 func _apply_movement() -> void:
 	is_moving = _desired_velocity.length_squared() > 0.0001
-	if _has_navigation():
-		# Сквозь юнитов: выходим из обхода (никого не обходим, нас тоже) и идём напрямую.
-		var phased := has_state(State.PHASED)
-		if phased == _nav_agent.avoidance_enabled and not is_dead:
-			_nav_agent.avoidance_enabled = not phased
-		if phased:
-			if is_moving:
-				_step_by(_desired_velocity)
-			return
-		# Скорость пройдёт через обход других юнитов и вернётся в _on_velocity_computed.
-		_nav_agent.max_speed = get_move_speed()
-		_nav_agent.velocity = _desired_velocity
-	elif is_moving:
-		global_position += _desired_velocity * _delta
+	# Остановился — следующий старт снова с разгона.
+	if not is_moving and acceleration_time > 0.0:
+		_speed_ramp = 0.0
+	_move_body()
 
 
-func _on_velocity_computed(safe_velocity: Vector3) -> void:
-	# Без навигационной сетки двигаемся напрямую в _apply_movement, а «ближайшая
-	# точка» пустой карты — это (0,0,0), так что колбэк надо игнорировать.
-	if not is_moving or is_dead or not _has_navigation() or has_state(State.PHASED):
+## Реальная скорость — по сдвигу с прошлого кадра (ходьба, рывки, притягивания).
+## Телепорты (возрождение, прыжок через пол-карты) не считаем.
+func _track_velocity(delta: float) -> void:
+	var moved := Vector3.ZERO
+	if _last_position != Vector3.INF and delta > 0.0:
+		moved = _flat(global_position - _last_position)
+		if moved.length() > maxf(get_move_speed(), 1.0) * delta * 6.0:
+			moved = Vector3.ZERO
+	_last_position = global_position
+	actual_velocity = moved / delta if delta > 0.0 else Vector3.ZERO
+	var speed := actual_velocity.length()
+	visual_speed = lerpf(visual_speed, speed, 1.0 - exp(-VISUAL_SPEED_SMOOTHING * delta))
+	if _walking:
+		_walking = visual_speed > WALK_STOP_SPEED
+	else:
+		_walking = visual_speed > WALK_START_SPEED
+
+
+## Видно, что юнит идёт (для анимации шагов). Упёрся или стоит — нет.
+func is_walking() -> bool:
+	return _walking and not is_dead
+
+
+func _move_body() -> void:
+	if not _has_navigation():
+		if is_moving:
+			global_position += _desired_velocity * _delta
 		return
-	_step_by(safe_velocity)
+	if is_dead:
+		return
+	if is_moving:
+		_step_by(_desired_velocity)
+	elif blocks_movement():
+		_separate()
 
 
-## Шаг по навигационной сетке со скоростью velocity (за этот кадр).
+## Шаг по навигационной сетке со скоростью velocity (за этот кадр), с твёрдыми
+## столкновениями: в других юнитов не входим, а скользим вдоль них.
 func _step_by(velocity: Vector3) -> void:
-	var new_position := global_position + _flat(velocity) * _delta
-	# Не даём обходу вытолкнуть юнита за пределы проходимой области.
+	var from := global_position
+	var target := _resolve_move(from, _flat(velocity) * _delta)
+	# Не выходим за пределы проходимой области.
 	var map := get_world_3d().navigation_map
-	new_position = NavigationServer3D.map_get_closest_point(map, new_position)
-	new_position.y = 0.0
-	global_position = new_position
+	target = NavigationServer3D.map_get_closest_point(map, target)
+	target.y = 0.0
+	global_position = target
+
+
+# --- Столкновения юнитов ---------------------------------------------------------------
+# Каждый ходячий юнит — твёрдый круг (collision_radius). Никто никого не толкает:
+# двигается только тот, кто идёт, и только туда, где свободно (UnitCollision).
+
+## Сколько раз за шаг уточняем позицию, если касаемся нескольких соседей сразу.
+const COLLISION_ITERATIONS := 3
+## Самый крупный радиус ходячего юнита (для поиска соседей).
+const MAX_COLLISION_RADIUS := 0.6
+## Скорость, с которой стоящие юниты расходятся, если всё же оказались внахлёст
+## (появились в одной точке, приземлились после рывка).
+const SEPARATION_SPEED := 1.5
+
+
+## Мешает ли юнит другим ходить. Курьер (без навигации), здания, мёртвые и
+## юниты «сквозь всех» (PHASED) — не мешают.
+func blocks_movement() -> bool:
+	return not is_dead and _nav_agent != null and not has_state(State.PHASED)
+
+
+## Куда юнит реально сдвинется, если хочет пройти motion из from.
+## Упёрся в соседа — скользит вдоль него (по касательной), а прямо в лоб — обходит
+## с той стороны, куда ближе цель (если поровну — всегда с одной и той же).
+func _resolve_move(from: Vector3, motion: Vector3) -> Vector3:
+	var target := from + motion
+	if not blocks_movement() or motion.length_squared() < 0.000001:
+		return target
+	var others := UnitCollision.nearby(self, from,
+		collision_radius + MAX_COLLISION_RADIUS + motion.length() + 0.5)
+	if others.is_empty():
+		return target
+	for iteration in COLLISION_ITERATIONS:
+		var touched := false
+		for other in others:
+			var pushed := _push_out(from, target, other)
+			if pushed != target:
+				# Упёрлись почти в лоб: шаг вперёд превращается в шаг вбок (обход).
+				# В спину попутчику — не обходим, ждём: он сейчас пойдёт.
+				if iteration == 0 and not _is_fellow_traveller(other, motion.normalized()):
+					pushed = _sidestep(from, motion, pushed, other)
+				target = pushed
+				touched = true
+		if not touched:
+			break
+	# Последняя проверка: если обход сам упёрся в кого-то — остаёмся на месте.
+	for other in others:
+		if _push_out(from, target, other) != target:
+			return from
+	return target
+
+
+## Точка target, отодвинутая из круга other (не ближе суммы радиусов; если уже были
+## внахлёст — не ближе, чем стояли).
+func _push_out(from: Vector3, target: Vector3, other: Actor) -> Vector3:
+	var center := other.global_position
+	var min_distance := collision_radius + other.collision_radius
+	var start_distance := _flat(from - center).length()
+	var limit := minf(min_distance, start_distance)
+	var offset := _flat(target - center)
+	var distance := offset.length()
+	if distance >= limit - 0.0005:
+		return target
+	var normal := offset / distance if distance > 0.0001 else _flat(from - center).normalized()
+	if normal.length_squared() < 0.5:
+		normal = Vector3.RIGHT
+	return Vector3(center.x, target.y, center.z) + normal * limit
+
+
+## Упёрлись в other: потерянную часть шага тратим на движение по касательной.
+func _sidestep(from: Vector3, motion: Vector3, pushed: Vector3, other: Actor) -> Vector3:
+	var lost := motion.length() - _flat(pushed - from).length()
+	if lost <= 0.0001:
+		return pushed
+	var normal := _flat(pushed - other.global_position).normalized()
+	var tangent := Vector3(-normal.z, 0.0, normal.x)
+	var along := tangent.dot(motion)
+	if absf(along) < motion.length() * 0.05:
+		# Ровно в лоб: обходим всегда с одной стороны (у каждого юнита — своей).
+		along = 1.0 if get_instance_id() % 2 == 0 else -1.0
+	if along < 0.0:
+		tangent = -tangent
+	return pushed + tangent * lost
+
+
+# --- Обход юнитов -------------------------------------------------------------------
+# Впереди стоят юниты (пачка крипов, герой) — заранее сворачиваем туда, где свободно,
+# а не упираемся в них. Смотрим вперёд на STEER_LOOKAHEAD: идём впритык к пачке —
+# можно зацепиться (как в Dota), а издалека юнит обходит её плавно.
+
+## Насколько вперёд смотрим, свободен ли путь (м).
+const STEER_LOOKAHEAD := 2.5
+## Если вперёд на всю длину свободного пути нет (окружили) — ищем хотя бы щель на шаг.
+const STEER_SHORT_LOOKAHEAD := 0.6
+## Шаг перебора направлений и сколько шагов в каждую сторону (до 180° — и назад).
+const STEER_ANGLE := deg_to_rad(15.0)
+const STEER_STEPS := 12
+## Обходим с запасом: так юнит проходит мимо пачки, не задевая её. Если с запасом
+## дороги нет — идём впритык (тогда можно и зацепиться).
+const STEER_MARGIN := 0.2
+## Свернув в одну сторону, какое-то время предпочитаем её — без метаний влево-вправо.
+const STEER_SIDE_MEMORY := 0.6
+
+var _steer_side := 0
+var _steer_side_left := 0.0
+
+
+## Направление движения с учётом юнитов впереди (desired — куда хотим, к goal).
+func _steer(desired: Vector3, goal: Vector3) -> Vector3:
+	_steer_side_left -= _delta
+	if not blocks_movement():
+		return desired
+	var to_goal := flat_distance_to(goal)
+	var reach := minf(STEER_LOOKAHEAD, to_goal)
+	if reach < 0.3:
+		return desired
+	var obstacles := _steer_obstacles(desired, reach)
+	if obstacles.is_empty() or _path_clear(desired, reach, obstacles, STEER_MARGIN):
+		return desired
+	# С запасом → впритык → хоть на шаг (окружили).
+	for attempt: Array in [[reach, STEER_MARGIN], [reach, 0.0], [minf(STEER_SHORT_LOOKAHEAD, reach), 0.0]]:
+		var found := _find_open_direction(desired, attempt[0], obstacles, attempt[1])
+		if found != Vector3.ZERO:
+			return found
+	# Зажали со всех сторон — стоим и ждём, пока откроется проход (не топчемся на месте).
+	if _boxed_in(obstacles):
+		return Vector3.ZERO
+	return desired
+
+
+## Касаемся соседей так, что шагнуть некуда: вокруг нет просвета шире нашего тела.
+func _boxed_in(obstacles: Array[Actor]) -> bool:
+	var close := 0
+	for other in obstacles:
+		if flat_distance_to(other.global_position) < collision_radius + other.collision_radius + STEER_SHORT_LOOKAHEAD:
+			close += 1
+	return close >= 3
+
+
+## Ближайшее к desired свободное направление (или ZERO). Сначала — в ту сторону,
+## куда сворачивали недавно; иначе — куда отклоняться меньше.
+func _find_open_direction(desired: Vector3, reach: float, obstacles: Array[Actor], margin: float) -> Vector3:
+	if _steer_side_left > 0.0 and _steer_side != 0:
+		# Уже обходим с этой стороны — продолжаем с неё же, пока там есть дорога.
+		for side in [_steer_side, -_steer_side]:
+			for step in range(1, STEER_STEPS + 1):
+				var found := _try_direction(desired, side, step, reach, obstacles, margin)
+				if found != Vector3.ZERO:
+					return found
+		return Vector3.ZERO
+	var first := 1 if get_instance_id() % 2 == 0 else -1
+	for step in range(1, STEER_STEPS + 1):
+		for side in [first, -first]:
+			var found := _try_direction(desired, side, step, reach, obstacles, margin)
+			if found != Vector3.ZERO:
+				return found
+	return Vector3.ZERO
+
+
+func _try_direction(desired: Vector3, side: int, step: int, reach: float, obstacles: Array[Actor],
+		margin: float) -> Vector3:
+	var candidate := desired.rotated(Vector3.UP, side * step * STEER_ANGLE)
+	if not _path_clear(candidate, reach, obstacles, margin) or not _walkable(candidate * reach):
+		return Vector3.ZERO
+	_steer_side = side
+	_steer_side_left = STEER_SIDE_MEMORY
+	return candidate
+
+
+## Кто может помешать: стоящие и идущие навстречу юниты рядом. Свою цель не обходим
+## (к ней и идём), попутчиков (идут туда же, крипы одной волны) — тоже.
+func _steer_obstacles(direction: Vector3, reach: float) -> Array[Actor]:
+	var result: Array[Actor] = []
+	for other in UnitCollision.nearby(self, global_position, reach + collision_radius + MAX_COLLISION_RADIUS + 0.5):
+		if other == attack_target or other == order_target:
+			continue
+		if _is_fellow_traveller(other, direction):
+			continue
+		result.append(other)
+	return result
+
+
+## Попутчик: идёт, трогается или только разворачивается, чтобы пойти, примерно туда же,
+## куда и мы (крипы одной волны).
+func _is_fellow_traveller(other: Actor, direction: Vector3) -> bool:
+	var threshold := get_move_speed() * 0.4
+	if other.actual_velocity.dot(direction) > threshold \
+			or (other.is_moving and other._desired_velocity.dot(direction) > threshold):
+		return true
+	if other.order == Order.MOVE or (other.order == Order.ATTACK_MOVE and other.attack_target == null):
+		var heading := _flat(other.order_point - other.global_position)
+		return heading.length() > 1.0 and heading.normalized().dot(direction) > 0.6
+	return false
+
+
+## Свободна ли полоса шириной в наш диаметр (+ margin с каждой стороны) на reach вперёд.
+## Тех, кто позади, не считаем; тех, кого уже касаемся, — без запаса: вдоль них можно скользить.
+func _path_clear(direction: Vector3, reach: float, obstacles: Array[Actor], margin := 0.0) -> bool:
+	for other in obstacles:
+		var offset := _flat(other.global_position - global_position)
+		var ahead := offset.dot(direction)
+		var contact := collision_radius + other.collision_radius
+		if ahead <= 0.0 or ahead > reach + contact:
+			continue
+		var touching := offset.length() < contact + 0.05
+		# Расстояние от соседа до отрезка пути (тело дойдёт до его конца).
+		var gap := (offset - direction * minf(ahead, reach)).length()
+		if gap < contact + (-0.05 if touching else margin):
+			return false
+	return true
+
+
+## Не уведёт ли этот шаг с проходимой земли (в лес, в здание).
+func _walkable(offset: Vector3) -> bool:
+	var point := global_position + offset
+	var map := get_world_3d().navigation_map
+	var closest := NavigationServer3D.map_get_closest_point(map, point)
+	return _flat(closest - point).length() < 0.25
+
+
+## Стоим внахлёст с соседями — потихоньку отходим (сдвигается только сам юнит).
+func _separate() -> void:
+	var others := UnitCollision.nearby(self, global_position, collision_radius + MAX_COLLISION_RADIUS + 0.5)
+	var shift := Vector3.ZERO
+	for other in others:
+		var offset := _flat(global_position - other.global_position)
+		var overlap := collision_radius + other.collision_radius - offset.length()
+		if overlap <= 0.01:
+			continue
+		var normal := offset.normalized() if offset.length() > 0.001 \
+			else Vector3.RIGHT.rotated(Vector3.UP, float(get_instance_id() % 628) * 0.01)
+		# Половину расхождения делает сосед (он тоже стоит внахлёст и отходит сам).
+		shift += normal * overlap * 0.5
+	if shift == Vector3.ZERO:
+		return
+	var step := minf(shift.length(), SEPARATION_SPEED * _delta)
+	var target := global_position + shift.normalized() * step
+	var map := get_world_3d().navigation_map
+	target = NavigationServer3D.map_get_closest_point(map, target)
+	target.y = 0.0
+	global_position = target
 
 
 ## Поворачивает юнита к точке с ограниченной скоростью. Возвращает оставшийся угол.
@@ -469,13 +773,10 @@ func _create_nav_agent() -> void:
 	_nav_agent.path_height_offset = 0.5
 	_nav_agent.path_desired_distance = 0.6
 	_nav_agent.target_desired_distance = ARRIVE_DISTANCE
-	_nav_agent.avoidance_enabled = true
-	_nav_agent.neighbor_distance = 4.0
-	_nav_agent.max_neighbors = 10
-	_nav_agent.time_horizon_agents = 0.6
-	_nav_agent.max_speed = get_move_speed()
+	# Агент — только для поиска пути. Расталкивание (avoidance) выключено:
+	# столкновения юнитов твёрдые, их разрешает сам Actor (_resolve_move).
+	_nav_agent.avoidance_enabled = false
 	add_child(_nav_agent)
-	_nav_agent.velocity_computed.connect(_on_velocity_computed)
 
 
 ## Есть ли на карте навигационная сетка (кэшируется на кадр для всех юнитов).

@@ -1025,7 +1025,7 @@ func _animate(delta: float) -> void:
 	elif Modifier.find_on(self, &"chifir") != null:
 		# Сидит на корточках и гоняет чефир.
 		_play_visual(&"sit")
-	elif (clip == &"attack" or clip == &"cast") and not is_moving:
+	elif (clip == &"attack" or clip == &"cast") and not is_walking():
 		pass  # даём доиграть удар или жест
 	else:
 		_play_locomotion()
@@ -1034,9 +1034,10 @@ func _animate(delta: float) -> void:
 
 
 func _play_locomotion() -> void:
-	if is_moving:
+	# Шаги — по реальной скорости: упёрся в крипа — не шагает на месте.
+	if is_walking():
 		_play_visual(&"walk")
-		_animation.speed_scale = get_move_speed() / WALK_REFERENCE_SPEED
+		_animation.speed_scale = maxf(visual_speed, 1.0) / WALK_REFERENCE_SPEED
 	else:
 		_play_visual(&"idle")
 

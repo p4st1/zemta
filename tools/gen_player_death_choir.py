@@ -16,26 +16,23 @@ RATE = 48_000
 DURATION = 3.68
 ACCENT = 0.15
 SWELL_PEAK = 0.50
-PICKUP_GAIN = 1.23
+PICKUP_GAIN = 1.33
 RELEASE = 2.80
 SILENCE = 0.05
 PEAK_DBFS = -1.0
 ROOM_RT60 = 2.30
 ROOM_MIX = 0.35
 VOICES_PER_NOTE = 5
-SEED = 41623
+SEED = 41639
 
 MATCH_SOUNDS = Path(__file__).resolve().parents[1] / "assets" / "sounds" / "match"
-FORMANTS = {
-    # (Частота, ширина полосы, вес)
-    "a": ((748, 118, 1.00), (1154, 161, 0.66), (2552, 231, 0.37), (3290, 330, 0.09)),
-    "o": ((448, 98, 1.00), (816, 126, 0.76), (2800, 226, 0.28), (3310, 350, 0.08)),
-}
-# «Та» — на доминанте (ля мажор), «дам» — разрешение в ре минор.
-PICKUP = ((45, 0.70), (49, 0.62), (52, 0.78), (57, 0.84))
-D_MINOR = ((45, 0.52), (50, 0.91), (53, 0.83), (57, 0.65), (62, 0.89))
-# Верхний голос сползает на полутон: D4 → C#4 (центы, начало, конец — от начала аккорда).
-GLIDES = {62: (-100.0, 1.02, 1.33)}
+# Низкое закрытое «о»: частота форманты, ширина полосы и вес.
+O_FORMANTS = ((411, 103, 1.00), (752, 150, 0.61), (2140, 254, 0.075), (2740, 342, 0.024))
+# «Та» — доминанта в басовом расположении, «дам» — разрешение в ре минор.
+PICKUP = ((40, 0.56), (45, 0.77), (49, 0.83), (52, 0.74))
+D_MINOR = ((38, 0.61), (41, 0.47), (45, 0.73), (50, 0.95), (53, 0.94))
+# Верхний голос F3 → E3. Нижняя фа сохраняет минор, пока верхняя сползает.
+GLIDES = {53: (-100.0, 1.02, 1.33)}
 # Общее «оседание» аккорда к концу, в центах.
 FINAL_SAG = -40.0
 
@@ -104,9 +101,9 @@ def glottal_pulse(phase, closure):
     return np.diff(volume, prepend=volume[0])
 
 
-def singer(t, midi, detune, vowel, rng, short, glide=None):
+def singer(t, midi, detune, rng, short, glide=None):
     vibrato_rate = rng.uniform(4.5, 6.0)
-    vibrato_depth = rng.uniform(10.0, 20.0)
+    vibrato_depth = rng.uniform(10.0, 16.0)
     vibrato = vibrato_depth * np.sin(2 * np.pi * vibrato_rate * t + rng.uniform(0, 2 * np.pi))
     vibrato *= smoothstep(0.08, 0.42, t)
     drift = 2.4 * np.sin(2 * np.pi * rng.uniform(0.37, 1.15) * t + rng.uniform(0, 2 * np.pi))
@@ -120,16 +117,17 @@ def singer(t, midi, detune, vowel, rng, short, glide=None):
     phase = rng.random() + np.cumsum(instantaneous) / RATE
     glottis = normalized(glottal_pulse(phase, rng.uniform(0.56, 0.68)))
     breath = rng.standard_normal(len(t))
-    source = glottis + 0.041 * breath
+    source = glottis + 0.027 * breath
 
     formants = [(center * rng.uniform(0.94, 1.06), width * rng.uniform(0.9, 1.12), gain)
-                for center, width, gain in FORMANTS[vowel]]
+                for center, width, gain in O_FORMANTS]
 
     def vocal_tract(s):
-        warmth = 0.17 * bandpass(s, 230 if vowel == "o" else 330, 295)
+        warmth = 0.22 * bandpass(s, 220, 280)
         tract = warmth + sum(gain * bandpass(s, center, width) for center, width, gain in formants)
-        # Низ оставляем басу: у хоровых партий два полюса среза на 120 Гц.
-        return tract * (s / (s + 2 * np.pi * 120))**2
+        # Самый низ оставляем басу, верх смягчаем, чтобы убрать звон.
+        low_edge, high_edge = 2 * np.pi * 120, 2 * np.pi * 1470
+        return tract * (s / (s + low_edge))**2 * (high_edge / (s + high_edge))**2
 
     vocal = normalized(filtered(source, vocal_tract))
     if short:
@@ -150,13 +148,12 @@ def add_chord(track, chord, start, end, level, rng, short=False):
     detunings = np.linspace(-10.5, 10.5, VOICES_PER_NOTE)
     positions = np.linspace(-0.49, 0.49, VOICES_PER_NOTE)
     for midi, note_level in chord:
-        for index, (detune, pan) in enumerate(zip(detunings, positions)):
+        for detune, pan in zip(detunings, positions):
             stagger = rng.uniform(0, 0.008 if short else 0.016)
             t = time_axis(end - start - stagger)
-            vowel = "o" if midi < 48 or (midi <= 55 and index % 2 == 0) else "a"
             singer_pan = pan + rng.uniform(-0.12, 0.12)
             glide = None if short else GLIDES.get(midi)
-            voice = singer(t, midi, detune + rng.uniform(-1.5, 1.5), vowel, rng, short, glide)
+            voice = singer(t, midi, detune + rng.uniform(-1.5, 1.5), rng, short, glide)
             add_stereo(track, voice, start + stagger, singer_pan, level * note_level / np.sqrt(VOICES_PER_NOTE))
 
 
@@ -167,8 +164,8 @@ def timpani(rng, pitch=52.0, length=0.23, ring=1.0):
     skin = (0.77 * np.sin(phase) * np.exp(-t / (0.078 * ring))
             + 0.44 * np.sin(phase * 1.53 + 0.42) * np.exp(-t / (0.053 * ring))
             + 0.29 * np.sin(phase * 2.11 + 0.75) * np.exp(-t / (0.031 * ring)))
-    strike = normalized(air_band(rng.standard_normal(len(t)), 150, 2600))
-    return (skin + 0.28 * strike * np.exp(-t / 0.015)) * envelope(t, 0.006, length * 0.66, length)
+    strike = normalized(air_band(rng.standard_normal(len(t)), 150, 1820))
+    return (skin + 0.22 * strike * np.exp(-t / 0.015)) * envelope(t, 0.006, length * 0.66, length)
 
 
 def gong(rng):
@@ -182,8 +179,8 @@ def gong(rng):
         wobble = 1 + 0.0025 * np.sin(2 * np.pi * rng.uniform(0.3, 0.9) * t + rng.uniform(0, 2 * np.pi))
         phase = 2 * np.pi * np.cumsum(base * ratio * wobble) / RATE + rng.uniform(0, 2 * np.pi)
         tone += gain * np.sin(phase) * np.exp(-t / decay)
-    crash = normalized(air_band(rng.standard_normal(len(t)), 240, 1680)) * np.exp(-t / 0.18)
-    return (tone + 0.19 * crash) * envelope(t, 0.024, 0.64, t[-1])
+    crash = normalized(air_band(rng.standard_normal(len(t)), 240, 1180)) * np.exp(-t / 0.18)
+    return (tone + 0.14 * crash) * envelope(t, 0.024, 0.64, t[-1])
 
 
 def add_bass(track):
@@ -203,7 +200,7 @@ def main_dynamics(t):
 def room_impulse(rng, shared_noise, channel):
     t = time_axis(ROOM_RT60 + 0.16)
     noise = 0.73 * shared_noise + 0.68 * rng.standard_normal(len(t))
-    diffusion = air_band(noise, 142, 4400 if channel == 0 else 3930)
+    diffusion = air_band(noise, 142, 2650 if channel == 0 else 2290)
     decay = np.exp(-np.log(1000) * t / ROOM_RT60)
     impulse = diffusion * decay * smoothstep(0.019, 0.066, t)
     for delay, weight in ((0.024, 0.51), (0.047, 0.36), (0.089, 0.23), (0.127, 0.17)):

@@ -370,8 +370,6 @@ class Wolfhound extends Actor:
 	func _on_death(killer: Unit) -> void:
 		super(killer)
 		remove_from_group("units")
-		if _nav_agent != null:
-			_nav_agent.avoidance_enabled = false
 		var tween := create_tween()
 		tween.tween_property(_visual, "rotation:z", PI * 0.5, 0.35)
 		tween.tween_interval(0.8)
@@ -383,8 +381,8 @@ class Wolfhound extends Actor:
 	func _process(delta: float) -> void:
 		if is_dead or _visual == null:
 			return
-		if is_moving:
-			_walk_phase += delta * 14.0
+		if is_walking():
+			_walk_phase += delta * 14.0 * clampf(visual_speed / maxf(get_move_speed(), 0.1), 0.4, 1.5)
 			for i in _legs.size():
 				var phase := _walk_phase + (PI if i % 3 == 0 else 0.0)
 				_legs[i].rotation.x = sin(phase) * 0.6
@@ -749,9 +747,9 @@ func _animate(delta: float) -> void:
 
 
 func _play_locomotion() -> void:
-	if is_moving:
+	if is_walking():
 		_play_visual(&"run")
-		_animation.speed_scale = get_move_speed() / RUN_REFERENCE_SPEED
+		_animation.speed_scale = maxf(visual_speed, 1.0) / RUN_REFERENCE_SPEED
 	else:
 		_play_visual(&"idle")
 

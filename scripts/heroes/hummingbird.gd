@@ -119,7 +119,7 @@ func _update_hum(delta: float) -> void:
 		_hum = SoundFx.play_loop(self, SOUND_WING_HUM, HUM_VOLUME_DB, true)
 		if _hum == null:
 			return
-	var flying := 1.0 if is_moving else 0.0
+	var flying := 1.0 if is_walking() else 0.0
 	var blend := 1.0 - exp(-6.0 * delta)
 	_hum.volume_db = lerpf(_hum.volume_db, lerpf(HUM_VOLUME_DB, HUM_FLY_VOLUME_DB, flying), blend)
 	_hum.pitch_scale = lerpf(_hum.pitch_scale, lerpf(1.0, HUM_FLY_PITCH, flying), blend)
@@ -901,9 +901,9 @@ func _animate(delta: float) -> void:
 
 
 func _play_locomotion() -> void:
-	if is_moving:
+	if is_walking():
 		_play_visual(&"fly")
-		_animation.speed_scale = get_move_speed() / FLY_REFERENCE_SPEED
+		_animation.speed_scale = maxf(visual_speed, 1.0) / FLY_REFERENCE_SPEED
 	else:
 		_play_visual(&"idle")
 
