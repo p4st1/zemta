@@ -1,0 +1,339 @@
+class_name Game
+extends Node3D
+## Корень игры: собирает окружение (небо, свет, туман), карту и дальше —
+## юнитов, игрока и интерфейс.
+##
+## Отладочные параметры командной строки (после «--»):
+##   --screenshot=<путь.png>  сделать скриншот, когда карта готова, и выйти
+##   --focus=<x>,<z>          куда смотрит камера (по умолчанию — база Зари)
+##   --height=<h>             высота камеры (18–46)
+##   --time=<секунды>         начать матч с этого времени (например, 600 = 10:00)
+##   --hero=<arya|rock_star|authority|inkwell>  за кого играть (противник — другой герой)
+##   --mode=<1v1|2v2>         режим: один на один или двое на двое (союзник и враги — боты)
+##   --ally=<герой>           союзник в режиме 2v2 (по умолчанию — случайный)
+##   --no-bot                 противник без бота (стоит на месте)
+
+signal map_ready
+## Игра окончена: трон одной из команд разрушен.
+signal game_over(winner: Unit.Team)
+
+static var instance: Game = null
+## Герой, выбранный в меню (ключ из HEROES). Пусто — по умолчанию или из --hero.
+static var chosen_hero := ""
+## Режим матча из меню: MODE_1V1 или MODE_2V2 (или из --mode).
+static var chosen_mode := MODE_1V1
+## Союзник в режиме 2v2 (ключ из HEROES). Пусто — случайный.
+static var chosen_ally := ""
+
+const MODE_1V1 := "1v1"
+const MODE_2V2 := "2v2"
+## Как далеко друг от друга появляются герои одной команды (в сторону от оси база—центр).
+const TEAM_SPAWN_SPREAD := 1.6
+
+## Время до первой волны крипов: часы матча стартуют с -0:30.
+const PREGAME_TIME := 30.0
+
+var map: MapBuilder = null
+var camera_rig: CameraRig = null
+## Сюда добавляются все юниты (и их снаряды).
+var units_root: Node3D = null
+var towers: Array[Tower] = []
+var cores := {}  # Unit.Team -> Core
+var fountains := {}  # Unit.Team -> Fountain
+var is_game_over := false
+var winner: Unit.Team = Unit.Team.NEUTRAL
+var lighting: WorldLighting = null
+var sun: DirectionalLight3D = null
+var is_map_ready := false
+## Часы матча (сек). Отрицательные — предматчевое время.
+var match_time := -PREGAME_TIME
+var creep_spawner: CreepSpawner = null
+## Режим этого матча (MODE_1V1 / MODE_2V2).
+var mode := MODE_1V1
+## Герой игрока, его союзник (в 2v2, иначе null) и противники.
+var player_hero: Hero = null
+var ally_hero: Hero = null
+## Первый противник (в 1v1 — единственный).
+var enemy_hero: Hero = null
+var enemy_heroes: Array[Hero] = []
+var player_controller: PlayerController = null
+## Слой интерфейса поверх 3D.
+var hud_layer: CanvasLayer = null
+var last_hit_feedback: LastHitFeedback = null
+var hero_hud: HeroHud = null
+var minimap: Minimap = null
+var match_overlay: MatchOverlay = null
+
+var _args := {}
+
+
+func _enter_tree() -> void:
+	instance = self
+
+
+func _exit_tree() -> void:
+	if instance == self:
+		instance = null
+
+
+func _ready() -> void:
+	_args = _parse_user_args()
+	_build_lighting()
+	_build_map()
+	_build_camera()
+	lighting.camera_rig = camera_rig
+	_build_hud()
+
+
+# --- Свет ----------------------------------------------------------------------------
+
+func _build_lighting() -> void:
+	lighting = WorldLighting.new()
+	lighting.name = "Lighting"
+	add_child(lighting)
+	sun = lighting.sun
+
+
+# --- Карта ------------------------------------------------------------------------
+
+func _build_map() -> void:
+	map = MapBuilder.new()
+	map.name = "Map"
+	add_child(map)
+	map.navigation_baked.connect(_on_navigation_baked)
+	map.build()
+
+	units_root = Node3D.new()
+	units_root.name = "Units"
+	add_child(units_root)
+	# Каждый новый юнит: награды за его смерть раздаёт Hero.on_unit_died.
+	units_root.child_entered_tree.connect(_on_unit_added)
+	towers = Tower.spawn_all(units_root)
+	for team in [Unit.Team.DAWN, Unit.Team.DUSK]:
+		var guards: Array[Tower] = []
+		for tower in towers:
+			if tower.team == team and tower.tier == MapLayout.Tier.CORE_GUARD:
+				guards.append(tower)
+		var core := Core.create(team, guards)
+		core.destroyed.connect(_on_core_destroyed)
+		units_root.add_child(core)
+		cores[team] = core
+		var fountain := Fountain.create(team)
+		units_root.add_child(fountain)
+		fountains[team] = fountain
+
+
+func _on_unit_added(node: Node) -> void:
+	var unit := node as Unit
+	if unit != null and not unit.died.is_connected(Hero.on_unit_died):
+		unit.died.connect(Hero.on_unit_died)
+
+
+func _on_core_destroyed(loser: Unit.Team) -> void:
+	if is_game_over:
+		return
+	is_game_over = true
+	winner = MapLayout.get_enemy_team(loser)
+	print("Игра окончена! Победила команда ", "Зари" if winner == Unit.Team.DAWN else "Мглы")
+	game_over.emit(winner)
+
+
+func _physics_process(delta: float) -> void:
+	if is_map_ready and not is_game_over:
+		match_time += delta
+
+
+## 754.2 → «12:34», -12 → «-0:12».
+static func format_time(seconds: float) -> String:
+	var prefix := "-" if seconds < 0.0 else ""
+	var total := int(absf(seconds))
+	return "%s%d:%02d" % [prefix, total / 60, total % 60]
+
+
+func _on_navigation_baked() -> void:
+	is_map_ready = true
+	if _args.has("time"):
+		match_time = _args["time"].to_float()
+	# Крипам нужна навигационная сетка, поэтому спавнер включаем только сейчас.
+	creep_spawner = CreepSpawner.new()
+	creep_spawner.name = "CreepSpawner"
+	add_child(creep_spawner)
+	creep_spawner.setup(units_root)
+	_spawn_heroes()
+	map_ready.emit()
+	if _args.has("screenshot"):
+		_take_screenshot_and_quit(_args["screenshot"])
+
+
+# --- Герои -------------------------------------------------------------------------------
+
+## Герои, за которых можно играть (--hero=<ключ>).
+const HEROES := {
+	"arya": preload("res://scripts/heroes/arya.gd"),
+	"rock_star": preload("res://scripts/heroes/rock_star.gd"),
+	"authority": preload("res://scripts/heroes/authority.gd"),
+	"inkwell": preload("res://scripts/heroes/inkwell.gd"),
+}
+const DEFAULT_HERO := "arya"
+
+
+func _spawn_heroes() -> void:
+	var pick: String = _args.get("hero", chosen_hero if not chosen_hero.is_empty() else DEFAULT_HERO)
+	if not HEROES.has(pick):
+		push_warning("Неизвестный герой «%s», беру %s" % [pick, DEFAULT_HERO])
+		pick = DEFAULT_HERO
+	mode = _args.get("mode", chosen_mode)
+	if mode != MODE_2V2:
+		mode = MODE_1V1
+	var picks := pick_lineup(pick, mode, _args.get("ally", chosen_ally))
+	var dawn: Array = picks[0]
+	var dusk: Array = picks[1]
+
+	for i in dawn.size():
+		var hero := _spawn_hero(HEROES[dawn[i]].new(), Unit.Team.DAWN, _spawn_offset(i, dawn.size()))
+		if i == 0:
+			player_hero = hero
+		else:
+			ally_hero = hero
+			_add_bot(hero)
+	for i in dusk.size():
+		var hero := _spawn_hero(HEROES[dusk[i]].new(), Unit.Team.DUSK, _spawn_offset(i, dusk.size()))
+		enemy_heroes.append(hero)
+		_add_bot(hero)
+	enemy_hero = enemy_heroes[0]
+
+	player_controller = PlayerController.new()
+	player_controller.name = "PlayerController"
+	add_child(player_controller)
+	player_controller.setup(player_hero, camera_rig)
+	hero_hud.setup(player_hero, player_controller)
+	minimap.set_player(player_hero, player_controller)
+	last_hit_feedback = LastHitFeedback.new()
+	last_hit_feedback.name = "LastHitFeedback"
+	add_child(last_hit_feedback)
+	last_hit_feedback.setup(player_hero, hud_layer, hud_layer.get_node("UnitBars"))
+	# Окно загадки Authority («два стула») — когда загадывают герою игрока.
+	var riddle_dialog := RiddleDialog.new()
+	riddle_dialog.name = "RiddleDialog"
+	riddle_dialog.setup(player_hero)
+	hud_layer.add_child(riddle_dialog)
+	if not _args.has("focus"):
+		camera_rig.focus_on(player_hero.global_position)
+
+
+func _spawn_hero(hero: Hero, team: Unit.Team, side_offset := 0.0) -> Hero:
+	hero.team = team
+	hero.position = hero.get_respawn_point()
+	if side_offset != 0.0:
+		var to_center := (Vector3.ZERO - hero.position)
+		to_center.y = 0.0
+		hero.position += to_center.normalized().cross(Vector3.UP) * side_offset
+	units_root.add_child(hero)
+	return hero
+
+
+## Составы команд: [герои Зари, герои Мглы] (ключи HEROES). Первый у Зари — игрок.
+## 1v1: противник — первый другой герой. 2v2: союзник — выбранный (или случайный),
+## противники — оставшиеся герои (если их не хватает — повторяются).
+static func pick_lineup(pick: String, p_mode: String, ally_pick := "") -> Array:
+	var others: Array = HEROES.keys().filter(func(key: String) -> bool: return key != pick)
+	if p_mode != MODE_2V2:
+		return [[pick], [others[0] if not others.is_empty() else pick]]
+	var ally := ally_pick
+	if ally == pick or not HEROES.has(ally):
+		ally = others.pick_random() if not others.is_empty() else pick
+	var rest: Array = others.filter(func(key: String) -> bool: return key != ally)
+	var pool: Array = rest if not rest.is_empty() else others
+	if pool.is_empty():
+		pool = [pick]
+	var dusk: Array = []
+	for i in 2:
+		dusk.append(pool[i % pool.size()])
+	return [[pick, ally], dusk]
+
+
+## Сдвиг i-го героя команды из count вбок, чтобы герои не появлялись друг в друге.
+func _spawn_offset(index: int, count: int) -> float:
+	return (index - (count - 1) * 0.5) * TEAM_SPAWN_SPREAD
+
+
+## Героем управляет бот (--no-bot — стоит на месте, для отладки).
+func _add_bot(hero: Hero) -> void:
+	if _args.has("no-bot"):
+		return
+	var bot := HeroBot.new()
+	bot.name = "Bot"
+	hero.add_child(bot)
+	bot.setup(hero)
+
+
+## Все живые и мёртвые герои команды.
+func get_team_heroes(team: Unit.Team) -> Array[Hero]:
+	var result: Array[Hero] = []
+	for hero in [player_hero, ally_hero] + enemy_heroes:
+		if hero != null and hero.team == team:
+			result.append(hero)
+	return result
+
+
+# --- Камера ------------------------------------------------------------------------------
+
+func _build_camera() -> void:
+	camera_rig = CameraRig.new()
+	camera_rig.name = "CameraRig"
+	add_child(camera_rig)
+
+	var focus := MapLayout.get_core_position(Unit.Team.DAWN) + Vector3(14.0, 0.0, -14.0)
+	if _args.has("focus"):
+		var parts: PackedStringArray = _args["focus"].split(",")
+		if parts.size() == 2:
+			focus = Vector3(parts[0].to_float(), 0.0, parts[1].to_float())
+	camera_rig.focus_on(focus)
+	if _args.has("height"):
+		camera_rig.set_height(_args["height"].to_float())
+	# В режиме скриншота мышь может оказаться у края окна — не даём камере уехать.
+	if _args.has("screenshot"):
+		camera_rig.edge_pan_enabled = false
+
+
+# --- Интерфейс -----------------------------------------------------------------------------
+
+func _build_hud() -> void:
+	hud_layer = CanvasLayer.new()
+	hud_layer.name = "HUD"
+	add_child(hud_layer)
+	var bars := UnitBars.new()
+	bars.name = "UnitBars"
+	hud_layer.add_child(bars)
+	hero_hud = HeroHud.new()
+	hero_hud.name = "HeroHud"
+	hud_layer.add_child(hero_hud)
+	minimap = Minimap.new()
+	minimap.name = "Minimap"
+	hud_layer.add_child(minimap)
+	minimap.setup(map, camera_rig)
+	match_overlay = MatchOverlay.new()
+	match_overlay.name = "MatchOverlay"
+	hud_layer.add_child(match_overlay)
+	match_overlay.setup(self)
+
+
+# --- Отладка ----------------------------------------------------------------------------
+
+func _parse_user_args() -> Dictionary:
+	var result := {}
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--"):
+			var parts := arg.substr(2).split("=", true, 1)
+			result[parts[0]] = parts[1] if parts.size() > 1 else ""
+	return result
+
+
+func _take_screenshot_and_quit(path: String) -> void:
+	# Даём пару кадров на тени и прогрев шейдеров.
+	for i in 20:
+		await get_tree().process_frame
+	var image := get_viewport().get_texture().get_image()
+	var error := image.save_png(path)
+	print("Screenshot saved to %s (error=%d)" % [path, error])
+	get_tree().quit()
