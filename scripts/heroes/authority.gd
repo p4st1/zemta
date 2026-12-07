@@ -13,15 +13,18 @@ extends Hero
 ##                           положительные эффекты и запрещает союзникам его лечить
 
 const SKIN_COLOR := Color(0.44, 0.52, 0.6)
-const BELLY_COLOR := Color(0.9, 0.9, 0.86)
-const SHIRT_COLOR := Color(0.95, 0.95, 0.92)
-const STAIN_COLORS := [Color(0.86, 0.79, 0.6), Color(0.78, 0.7, 0.56), Color(0.82, 0.78, 0.7)]
-const CAP_COLOR := Color(0.3, 0.28, 0.26)
-const TROUSERS_COLOR := Color(0.07, 0.07, 0.08)
-const STRIPE_COLOR := Color(0.96, 0.96, 0.96)
 const IRON_COLOR := Color(0.42, 0.42, 0.44)
-const SHOE_COLOR := Color(0.16, 0.15, 0.15)
 const CHAIN_LINKS := 9
+
+## Модель (tools/blender/authority.py): скелет и клипы idle, walk, attack, cast, pull,
+## sit, hide, death; сокеты cuff.L/R, head_socket, mug_socket; shape key Blink.
+const AUTHORITY_MODEL := preload("res://assets/heroes/authority/authority.glb")
+const ANIMATION_BLEND := 0.15
+## Кадр удара в клипе attack (12 из 30 в секунду) — совпадает с концом игрового замаха.
+const ATTACK_CONTACT_TIME := 12.0 / 30.0
+## При какой скорости бега клип walk идёт с обычной скоростью.
+const WALK_REFERENCE_SPEED := 3.0
+const LOOPED_CLIPS: Array[StringName] = [&"idle", &"walk", &"pull", &"sit"]
 
 const ICON_RIDDLE := preload("res://assets/heroes/authority/riddle.png")
 const ICON_UNDER_THE_BUNK := preload("res://assets/heroes/authority/under_the_bunk.png")
@@ -31,28 +34,18 @@ const ICON_HUMILIATE := preload("res://assets/heroes/authority/humiliate.png")
 static var _material_cache := {}
 
 var _body: Node3D = null
-var _hips: Node3D = null
-var _torso: Node3D = null
-var _head: Node3D = null
-var _tail: Node3D = null
-var _arm_left: Node3D = null
-var _arm_right: Node3D = null
-var _fore_left: Node3D = null
-var _fore_right: Node3D = null
-var _leg_left: Node3D = null
-var _leg_right: Node3D = null
-var _shin_left: Node3D = null
-var _shin_right: Node3D = null
+var _animation: AnimationPlayer = null
+var _mesh: MeshInstance3D = null
+var _blink_index := -1
+var _blink_time := 0.0
+var _blink_tween: Tween = null
 ## Точки на наручниках, между которыми висит цепь.
 var _cuff_left: Node3D = null
 var _cuff_right: Node3D = null
+## Сокет в правой руке — туда ставится кружка чифира.
+var _mug_holder: Node3D = null
 var _chain: Array[Node3D] = []
-var _walk_phase := 0.0
-var _anim_time := 0.0
-## Удар двумя руками: -1..0 — замах над головой, 0..1 — удар вниз.
-var _smash := 0.0
-var _smash_tween: Tween = null
-## Тянет цепь (ульта): руки вперёд, наклон.
+## Тянет цепь (ульта): клип pull.
 var _pulling := false
 
 
@@ -84,6 +77,9 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	attack_started.connect(_on_attack_started_anim)
+	ability_cast.connect(_on_ability_cast_anim)
+	respawned.connect(_on_respawned_anim)
+	_animation.animation_finished.connect(_on_visual_animation_finished)
 
 
 func _process(delta: float) -> void:
@@ -676,8 +672,13 @@ class ChifirModifier extends Modifier:
 		super(unit)
 		unit.purge(false, true)
 		_mug = Authority._make_mug()
-		_mug.position = Vector3(0, 1.35, -0.5)
-		unit.add_child(_mug)
+		# Authority держит кружку в руке, остальным она висит перед лицом.
+		var holder := (unit as Authority).get_mug_holder() if unit is Authority else null
+		if holder != null:
+			holder.add_child(_mug)
+		else:
+			_mug.position = Vector3(0, 1.35, -0.5)
+			unit.add_child(_mug)
 		_mug.scale = Vector3.ONE * 0.05
 		_mug.create_tween().tween_property(_mug, "scale", Vector3.ONE, 0.2) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -944,163 +945,49 @@ class ChainLine extends Node3D:
 # =====================================================================================
 # Внешний вид
 # =====================================================================================
-# Скелет из шарниров: бёдра → торс → голова/руки, ноги с коленями, руки с локтями.
-# Вперёд — это -Z. rotation.x > 0 поднимает конечность вперёд, < 0 — уводит назад.
+# Модель из Blender (tools/blender/authority.py) со скелетом и клипами. Поверх неё — цепь
+# между наручниками (звенья из кода: её длина меняется вместе с позой рук).
 
 func _build_visual() -> Node3D:
 	var root := Node3D.new()
-	_body = Node3D.new()
+	_body = AUTHORITY_MODEL.instantiate() as Node3D
 	_body.name = "Body"
 	root.add_child(_body)
 
-	_hips = _pivot(_body, Vector3(0, 1.0, 0))
-	_build_hips()
-	_torso = _pivot(_hips, Vector3(0, 0.1, 0))
-	_build_torso()
-	_head = _pivot(_torso, Vector3(0, 0.5, 0))
-	_build_head()
-	_arm_left = _build_arm(-1.0)
-	_arm_right = _build_arm(1.0)
-	_leg_left = _build_leg(-1.0)
-	_leg_right = _build_leg(1.0)
+	_animation = _body.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	for clip in LOOPED_CLIPS:
+		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	_mesh = _body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	# Импорт Godot может пропустить цвет вершин у первого материала GLB (пятна на майке).
+	var mesh := _mesh.mesh
+	for surface in mesh.get_surface_count():
+		var material := mesh.surface_get_material(surface) as BaseMaterial3D
+		if material != null:
+			material.vertex_color_use_as_albedo = (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
+	_blink_index = _mesh.find_blend_shape_by_name(&"Blink")
+	_blink_time = randf_range(2.5, 5.0)
+
+	var skeleton := _body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	_cuff_left = _socket(skeleton, &"cuff.L")
+	_cuff_right = _socket(skeleton, &"cuff.R")
+	_mug_holder = _socket(skeleton, &"mug_socket")
 	_build_chain()
+	_animation.play(&"idle")
 	return root
 
 
-## Чёрные штаны с белым поясом и хвост, торчащий сзади.
-func _build_hips() -> void:
-	var pelvis := _part(_hips, _cylinder(0.25, 0.27, 0.26), TROUSERS_COLOR, Vector3(0, 0.0, 0))
-	pelvis.scale = Vector3(1.0, 1.0, 0.75)
-	var band := _part(_hips, _cylinder(0.255, 0.255, 0.05), TROUSERS_COLOR.lightened(0.12), Vector3(0, 0.12, 0))
-	band.scale = Vector3(1.0, 1.0, 0.76)
-	# Хвост акулы: сужающийся конус назад-вверх и раздвоенный плавник на конце.
-	_tail = _pivot(_hips, Vector3(0, -0.04, 0.17))
-	var tail_body := _part(_tail, _cylinder(0.03, 0.09, 0.36), SKIN_COLOR, Vector3(0, 0.0, 0.17))
-	tail_body.rotation.x = 1.25
-	var tip := Vector3(0, 0.057, 0.34)
-	var upper := _fin_mesh(0.2, 0.26, 0.035)
-	_part(_tail, upper, SKIN_COLOR.darkened(0.1), tip + Vector3(0, 0.12, 0.02), Vector3(0.0, PI * 0.5, 0.0))
-	var lower := _fin_mesh(0.14, 0.14, 0.035)
-	lower.left_to_right = 1.0
-	_part(_tail, lower, SKIN_COLOR.darkened(0.1), tip + Vector3(0, -0.06, 0.02), Vector3(0.0, PI * 0.5, PI))
+func _socket(skeleton: Skeleton3D, bone: StringName) -> BoneAttachment3D:
+	var socket := BoneAttachment3D.new()
+	socket.name = String(bone).replace(".", "_")
+	socket.bone_name = bone
+	skeleton.add_child(socket)
+	return socket
 
 
-## Мощный торс в белой майке-«алкоголичке» с пятнами, плавник на спине.
-func _build_torso() -> void:
-	var chest := _part(_torso, _cylinder(0.31, 0.25, 0.5), SHIRT_COLOR, Vector3(0, 0.22, 0))
-	chest.scale = Vector3(1.0, 1.0, 0.72)
-	# Небольшое пузо.
-	var belly := _part(_torso, _sphere(0.22), SHIRT_COLOR, Vector3(0, 0.08, -0.08))
-	belly.scale = Vector3(1.05, 0.9, 0.8)
-	# Глубокий вырез и плечи — кожа акулы, лямки майки поверх.
-	var neckline := _part(_torso, _sphere(0.16), BELLY_COLOR, Vector3(0, 0.42, -0.1))
-	neckline.scale = Vector3(1.0, 0.75, 0.6)
-	for side in [-1.0, 1.0]:
-		_part(_torso, _sphere(0.13), SKIN_COLOR, Vector3(side * 0.28, 0.43, 0))
-		var strap := _part(_torso, _box(Vector3(0.07, 0.03, 0.4)), SHIRT_COLOR, Vector3(side * 0.13, 0.475, 0))
-		strap.rotation.z = side * -0.15
-	_part(_torso, _cylinder(0.13, 0.16, 0.12), SKIN_COLOR, Vector3(0, 0.5, 0.01))
-	# Пятна на майке: спереди и сзади.
-	var stains := [
-		[Vector3(0.1, 0.25, -0.215), 0.06], [Vector3(-0.12, 0.12, -0.24), 0.045],
-		[Vector3(0.02, 0.02, -0.255), 0.07], [Vector3(-0.15, 0.32, -0.19), 0.035],
-		[Vector3(0.14, 0.05, -0.23), 0.03], [Vector3(-0.08, 0.2, 0.215), 0.06],
-		[Vector3(0.12, 0.33, 0.2), 0.04],
-	]
-	for i in stains.size():
-		var spot := _part(_torso, _sphere(stains[i][1] * 0.8), STAIN_COLORS[i % STAIN_COLORS.size()], stains[i][0])
-		spot.scale = Vector3(1.25, 0.8, 0.25)
-	# Спинной плавник прорвал майку.
-	var dorsal := _part(_torso, _fin_mesh(0.36, 0.4, 0.06), SKIN_COLOR.darkened(0.08), Vector3(0, 0.3, 0.2))
-	dorsal.rotation.y = PI * 0.5
-	_part(_torso, _sphere(0.05), SHIRT_COLOR.darkened(0.15), Vector3(0, 0.3, 0.215)).scale = Vector3(1.6, 0.5, 0.3)
+func get_mug_holder() -> Node3D:
+	return _mug_holder
 
 
-## Голова акулы: вытянутое рыло, белое брюхо снизу, зубастая ухмылка, кепка.
-func _build_head() -> void:
-	var skull := _part(_head, _sphere(0.2), SKIN_COLOR, Vector3(0, 0.2, -0.08))
-	skull.scale = Vector3(0.85, 0.8, 1.5)
-	var jaw := _part(_head, _sphere(0.19), BELLY_COLOR, Vector3(0, 0.12, -0.1))
-	jaw.scale = Vector3(0.8, 0.5, 1.38)
-	var snout := _part(_head, _sphere(0.12), SKIN_COLOR, Vector3(0, 0.21, -0.33))
-	snout.scale = Vector3(0.9, 0.7, 1.0)
-	# Зубастая ухмылка: две половинки рта уходят от кончика рыла назад к щекам.
-	var mouth_color := Color(0.3, 0.06, 0.08)
-	var tooth_mesh := _cylinder(0.0, 0.015, 0.038)
-	var front := Vector3(0, 0.15, -0.405)
-	for side in [-1.0, 1.0]:
-		var back := Vector3(side * 0.105, 0.142, -0.27)
-		var half := _part(_head, _capsule(0.02, front.distance_to(back) + 0.04), mouth_color, (front + back) * 0.5)
-		var flat := Vector2(back.x - front.x, back.z - front.z)
-		half.rotation = Vector3(0.0, -atan2(flat.y, flat.x), PI * 0.5)
-		for k in 3:
-			var at := front.lerp(back, 0.2 + k * 0.28) + Vector3(side * 0.008, 0.008, -0.01)
-			var tooth := _part(_head, tooth_mesh, Color(0.98, 0.97, 0.92), at)
-			tooth.rotation.x = PI
-	# Глаза по бокам, над ними — тяжёлые надбровья.
-	for side in [-1.0, 1.0]:
-		_part(_head, _sphere(0.034), Color(0.03, 0.03, 0.04), Vector3(side * 0.13, 0.25, -0.2), Vector3.ZERO, 0.15)
-		_part(_head, _sphere(0.01), Color(1, 1, 1), Vector3(side * 0.15, 0.262, -0.215))
-		var brow := _part(_head, _box(Vector3(0.09, 0.025, 0.06)), SKIN_COLOR.darkened(0.15), Vector3(side * 0.12, 0.29, -0.2))
-		brow.rotation = Vector3(0.0, side * 0.3, side * 0.3)
-		# Жабры.
-		for k in 3:
-			_part(_head, _box(Vector3(0.012, 0.07, 0.012)), SKIN_COLOR.darkened(0.35), Vector3(side * 0.155, 0.12, 0.0 + k * 0.045))
-	# Кепка-восьмиклинка с коротким козырьком.
-	var cap := _part(_head, _sphere(0.2), CAP_COLOR, Vector3(0, 0.33, -0.02))
-	cap.scale = Vector3(1.0, 0.42, 1.2)
-	_part(_head, _sphere(0.022), CAP_COLOR.darkened(0.2), Vector3(0, 0.415, -0.02))
-	var band := _part(_head, _cylinder(0.172, 0.175, 0.04), CAP_COLOR.darkened(0.25), Vector3(0, 0.3, -0.02))
-	band.scale = Vector3(1.0, 1.0, 1.18)
-	var visor := _part(_head, _box(Vector3(0.26, 0.022, 0.13)), CAP_COLOR.darkened(0.15), Vector3(0, 0.3, -0.27))
-	visor.rotation.x = -0.18
-
-
-## Рука: плечо, предплечье с кандалом, кулак. Последний ребёнок — локоть.
-func _build_arm(side: float) -> Node3D:
-	var arm := _pivot(_torso, Vector3(side * 0.33, 0.42, 0))
-	_part(arm, _capsule(0.088, 0.42), SKIN_COLOR, Vector3(0, -0.17, 0))
-	var fore := Node3D.new()
-	fore.position = Vector3(0, -0.36, 0)
-	_part(fore, _capsule(0.08, 0.36), SKIN_COLOR, Vector3(0, -0.13, 0))
-	_part(fore, _cylinder(0.095, 0.095, 0.08), IRON_COLOR, Vector3(0, -0.24, 0), Vector3.ZERO, 0.35)
-	var fist := _part(fore, _sphere(0.088), SKIN_COLOR.darkened(0.05), Vector3(0, -0.34, -0.01))
-	fist.scale = Vector3(1.0, 1.1, 1.0)
-	var cuff := _pivot(fore, Vector3(-side * 0.06, -0.24, -0.05))
-	if side < 0.0:
-		_cuff_left = cuff
-	else:
-		_cuff_right = cuff
-	arm.add_child(fore)
-	if side < 0.0:
-		_fore_left = fore
-	else:
-		_fore_right = fore
-	return arm
-
-
-## Нога: штанина с двумя белыми полосками, кандал на щиколотке, тапок.
-func _build_leg(side: float) -> Node3D:
-	var leg := _pivot(_hips, Vector3(side * 0.13, -0.05, 0))
-	_part(leg, _capsule(0.11, 0.5), TROUSERS_COLOR, Vector3(0, -0.21, 0))
-	for k in [-1.0, 1.0]:
-		_part(leg, _box(Vector3(0.012, 0.44, 0.022)), STRIPE_COLOR, Vector3(side * 0.106, -0.22, k * 0.02))
-	var shin := Node3D.new()
-	shin.position = Vector3(0, -0.45, 0)
-	_part(shin, _capsule(0.095, 0.44), TROUSERS_COLOR, Vector3(0, -0.17, 0))
-	for k in [-1.0, 1.0]:
-		_part(shin, _box(Vector3(0.012, 0.36, 0.022)), STRIPE_COLOR, Vector3(side * 0.092, -0.17, k * 0.02))
-	_part(shin, _cylinder(0.1, 0.1, 0.06), IRON_COLOR, Vector3(0, -0.36, 0), Vector3.ZERO, 0.35)
-	_part(shin, _box(Vector3(0.16, 0.09, 0.28)), SHOE_COLOR, Vector3(0, -0.45, -0.05))
-	leg.add_child(shin)
-	if side < 0.0:
-		_shin_left = shin
-	else:
-		_shin_right = shin
-	return leg
-
-
-## Цепь между наручниками: звенья раскладываются каждый кадр (см. _update_chain).
 func _build_chain() -> void:
 	var link_mesh := TorusMesh.new()
 	link_mesh.inner_radius = 0.016
@@ -1115,130 +1002,87 @@ func _build_chain() -> void:
 		_chain.append(link)
 
 
-## Плоский треугольный плавник: основание width, высота height, вершина отнесена назад.
-func _fin_mesh(width: float, height: float, thickness: float) -> PrismMesh:
-	var mesh := PrismMesh.new()
-	mesh.size = Vector3(width, height, thickness)
-	mesh.left_to_right = 0.0
-	return mesh
-
-
 # --- Анимация -----------------------------------------------------------------------
 
-## Удар двумя скованными руками: замах над головой и удар сверху вниз.
+## Удар двумя руками сразу (цепь!): кадр удара совпадает с концом игрового замаха.
 func _on_attack_started_anim(_target: Unit) -> void:
-	if _arm_right == null:
+	if _animation == null or is_dead:
 		return
-	var windup := get_attack_point_time()
-	var set_smash := func(value: float) -> void: _smash = value
-	if _smash_tween != null and _smash_tween.is_valid():
-		_smash_tween.kill()
-	_smash_tween = create_tween()
-	_smash_tween.tween_method(set_smash, _smash, -1.0, windup * 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_smash_tween.tween_method(set_smash, -1.0, 1.0, windup * 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_smash_tween.tween_interval(0.1)
-	_smash_tween.tween_method(set_smash, 1.0, 0.0, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_play_visual(&"attack", ATTACK_CONTACT_TIME / maxf(get_attack_point_time(), 0.001), true)
+
+
+func _on_ability_cast_anim(ability: Ability) -> void:
+	if not is_dead and (ability is Riddle or ability is UnderTheBunk):
+		_play_visual(&"cast", 1.0, true)
 
 
 func _animate(delta: float) -> void:
-	if _body == null or is_dead:
+	if _animation == null or is_dead:
 		return
-	_anim_time += delta
-	var t := _anim_time
-	var blend := minf(1.0, delta * 12.0)
-
-	var lean := 0.0
-	var roll := 0.0
-	var arm_x := 0.0
-	var arm_in := 0.0
-	var arm_swing := 0.0
-	var fore := 0.0
-	var leg_l := 0.0
-	var leg_r := 0.0
-	var knee_l := 0.0
-	var knee_r := 0.0
-	var head_yaw := 0.0
-	var tail := 0.0
-	var bob := 0.0
-
-	if is_moving and _body.visible:
-		# Вразвалочку: плечи перекатываются, руки в кандалах покачиваются перед собой.
-		var pace := clampf(get_move_speed() / 3.0, 0.7, 1.6)
-		_walk_phase += delta * 8.5 * pace
-		var s := sin(_walk_phase)
-		leg_l = s * 0.5
-		leg_r = -s * 0.5
-		knee_l = -0.15 - 0.6 * maxf(0.0, -cos(_walk_phase))
-		knee_r = -0.15 - 0.6 * maxf(0.0, cos(_walk_phase))
-		arm_x = 0.45
-		arm_in = 0.32
-		arm_swing = s * 0.18
-		fore = 0.7
-		lean = -0.06
-		roll = s * 0.09
-		head_yaw = -s * 0.1
-		tail = sin(_walk_phase * 2.0) * 0.35
-		bob = absf(s) * 0.05
-	else:
-		# Стойка «по-хозяйски»: ноги широко, руки перед собой, хвост лениво ходит.
-		var breathe := sin(t * 1.8)
-		leg_l = 0.05
-		leg_r = -0.05
-		knee_l = -0.06
-		knee_r = -0.06
-		arm_x = 0.38 + breathe * 0.03
-		arm_in = 0.34
-		fore = 0.55
-		lean = 0.04 + breathe * 0.015
-		roll = sin(t * 0.7) * 0.03
-		head_yaw = sin(t * 0.4) * 0.25 * smoothstep(0.4, 0.95, absf(sin(t * 0.17)))
-		tail = sin(t * 1.3) * 0.25
-		bob = breathe * 0.008
-
-	# Подтягивание на цепи: руки вперёд, корпус наклонён к цели.
+	var clip := _animation.current_animation
 	if _pulling:
-		arm_x = 1.45
-		fore = 0.15
-		arm_in = 0.42
-		arm_swing = 0.0
-		lean = -0.35
-		leg_l = -0.35
-		leg_r = 0.25
-		knee_l = -0.5
-		knee_r = -0.2
-
-	# Удар поверх позы: обе руки вместе (цепь!).
-	if _smash != 0.0:
-		var wind := maxf(-_smash, 0.0)
-		var hit := maxf(_smash, 0.0)
-		arm_x = lerpf(arm_x, 2.75, wind)
-		fore = lerpf(fore, 0.9, wind)
-		arm_in = lerpf(arm_in, 0.42, maxf(wind, hit))
-		if hit > 0.0:
-			arm_x = lerpf(arm_x, 1.0, hit)
-			fore = lerpf(fore, 0.25, hit)
-		lean += 0.12 * wind - 0.35 * hit
-		arm_swing = 0.0
-
-	var fast := minf(1.0, delta * 30.0)
-	var arm_blend := fast if _smash != 0.0 else blend
-	_body.position.y = lerpf(_body.position.y, bob, blend)
-	_torso.rotation.x = lerpf(_torso.rotation.x, lean, arm_blend)
-	_torso.rotation.z = lerpf(_torso.rotation.z, roll, blend)
-	_head.rotation.y = lerpf(_head.rotation.y, head_yaw, blend)
-	_head.rotation.x = lerpf(_head.rotation.x, -lean * 0.5, blend)
-	for arm: Node3D in [_arm_left, _arm_right]:
-		var side := -1.0 if arm == _arm_left else 1.0
-		arm.rotation.x = lerpf(arm.rotation.x, arm_x + arm_swing * side, arm_blend)
-		arm.rotation.z = lerpf(arm.rotation.z, -side * arm_in, arm_blend)
-	_fore_left.rotation.x = lerpf(_fore_left.rotation.x, fore, arm_blend)
-	_fore_right.rotation.x = lerpf(_fore_right.rotation.x, fore, arm_blend)
-	_leg_left.rotation.x = lerpf(_leg_left.rotation.x, leg_l, blend)
-	_leg_right.rotation.x = lerpf(_leg_right.rotation.x, leg_r, blend)
-	_shin_left.rotation.x = lerpf(_shin_left.rotation.x, knee_l, blend)
-	_shin_right.rotation.x = lerpf(_shin_right.rotation.x, knee_r, blend)
-	_tail.rotation.y = lerpf(_tail.rotation.y, tail, blend)
+		_play_visual(&"pull")
+	elif Modifier.find_on(self, &"chifir") != null:
+		# Сидит на корточках и гоняет чефир.
+		_play_visual(&"sit")
+	elif (clip == &"attack" or clip == &"cast") and not is_moving:
+		pass  # даём доиграть удар или жест
+	else:
+		_play_locomotion()
+	_update_blink(delta)
 	_update_chain()
+
+
+func _play_locomotion() -> void:
+	if is_moving:
+		_play_visual(&"walk")
+		_animation.speed_scale = get_move_speed() / WALK_REFERENCE_SPEED
+	else:
+		_play_visual(&"idle")
+
+
+func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -> void:
+	if _animation.current_animation == clip:
+		if not restart:
+			return
+		_animation.stop(true)
+	_animation.speed_scale = 1.0
+	_animation.play(clip, ANIMATION_BLEND, speed)
+
+
+func _update_blink(delta: float) -> void:
+	if _blink_index < 0:
+		return
+	_blink_time -= delta
+	if _blink_time <= 0.0:
+		_blink_time = randf_range(2.5, 5.0)
+		_blink_tween = create_tween()
+		var value := NodePath("blend_shapes/Blink")
+		_blink_tween.tween_property(_mesh, value, 1.0, 0.055)
+		_blink_tween.tween_interval(0.03)
+		_blink_tween.tween_property(_mesh, value, 0.0, 0.075)
+
+
+func _on_death(killer: Unit) -> void:
+	super(killer)
+	_pulling = false
+	if _animation != null:
+		_visual.show()
+		_play_visual(&"death")
+
+
+func _on_visual_animation_finished(clip: StringName) -> void:
+	if clip == &"death" and is_dead:
+		_visual.hide()
+
+
+func _on_respawned_anim(_hero: Hero) -> void:
+	if _blink_tween != null:
+		_blink_tween.kill()
+	if _blink_index >= 0:
+		_mesh.set_blend_shape_value(_blink_index, 0.0)
+	_animation.stop()
+	_play_visual(&"idle")
 
 
 ## Цепь провисает между наручниками; соседние звенья повёрнуты на 90°.
@@ -1271,24 +1115,6 @@ func _update_chain() -> void:
 
 # --- Помощники ----------------------------------------------------------------------
 
-func _pivot(parent: Node3D, at: Vector3) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = at
-	parent.add_child(pivot)
-	return pivot
-
-
-func _part(parent: Node3D, mesh: Mesh, color: Color, at: Vector3, rot := Vector3.ZERO,
-		roughness := 0.8) -> MeshInstance3D:
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.material_override = _material(color, roughness)
-	instance.position = at
-	instance.rotation = rot
-	parent.add_child(instance)
-	return instance
-
-
 static func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	var key := "%s|%.2f" % [color.to_html(), roughness]
 	if not _material_cache.has(key):
@@ -1316,13 +1142,7 @@ static func _sphere(radius: float) -> SphereMesh:
 	return mesh
 
 
-static func _capsule(radius: float, height: float) -> CapsuleMesh:
-	var mesh := CapsuleMesh.new()
-	mesh.radius = radius
-	mesh.height = height
-	mesh.radial_segments = 12
-	mesh.rings = 4
-	return mesh
+
 
 
 static func _cylinder(top: float, bottom: float, height: float) -> CylinderMesh:
