@@ -51,6 +51,8 @@ const ROLL_LOOP_FADE := 0.12
 ## Касание земли в клипе walk (сек): левая и правая нога в самой нижней точке.
 const STEP_TIME_LEFT := 0.20
 const STEP_TIME_RIGHT := 0.55
+## Шаги — тихо и «из-под ног» (SoundFx.play_near).
+const STEP_VOLUME_DB := -4.0
 
 
 func _init() -> void:
@@ -673,7 +675,7 @@ func _update_steps() -> void:
 		# Клип зациклен: после конца позиция начинается заново.
 		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
 		if crossed:
-			SoundFx.play(self, step[1])
+			SoundFx.play_near(self, step[1], STEP_VOLUME_DB)
 
 
 func _on_visual_animation_finished(clip: StringName) -> void:

@@ -51,8 +51,9 @@ static var SOUND_DASH := SoundFx.variants([preload(SOUNDS + "w_dash_1.wav"),
 	preload(SOUNDS + "w_dash_2.wav")])
 static var SOUND_LIFESTEAL := SoundFx.variants([preload(SOUNDS + "r_lifesteal_1.wav"),
 	preload(SOUNDS + "r_lifesteal_2.wav"), preload(SOUNDS + "r_lifesteal_3.wav")])
-## Жужжание в полёте громче и выше, чем в покое.
-const HUM_FLY_VOLUME_DB := 3.0
+## Жужжание — тихо и «из-под крыльев» (SoundFx near); в полёте громче и выше, чем в покое.
+const HUM_VOLUME_DB := -5.0
+const HUM_FLY_VOLUME_DB := -2.0
 const HUM_FLY_PITCH := 1.12
 
 ## Петля жужжания (заводится в _process: у «манекена» в меню её нет).
@@ -115,12 +116,12 @@ func _update_hum(delta: float) -> void:
 	if is_dead:
 		return
 	if _hum == null or not is_instance_valid(_hum):
-		_hum = SoundFx.play_loop(self, SOUND_WING_HUM)
+		_hum = SoundFx.play_loop(self, SOUND_WING_HUM, HUM_VOLUME_DB, true)
 		if _hum == null:
 			return
 	var flying := 1.0 if is_moving else 0.0
 	var blend := 1.0 - exp(-6.0 * delta)
-	_hum.volume_db = lerpf(_hum.volume_db, HUM_FLY_VOLUME_DB * flying, blend)
+	_hum.volume_db = lerpf(_hum.volume_db, lerpf(HUM_VOLUME_DB, HUM_FLY_VOLUME_DB, flying), blend)
 	_hum.pitch_scale = lerpf(_hum.pitch_scale, lerpf(1.0, HUM_FLY_PITCH, flying), blend)
 
 
@@ -206,8 +207,9 @@ func order_hold() -> void:
 
 
 # --- Приказы во время ульты -------------------------------------------------------
-# «Неистовство»: Колибри бьёт только свою цель. Любой приказ (и сброс приказа после
-# применения самой ульты) превращается в «атаковать цель».
+# «Неистовство»: Колибри бьёт только свою цель. Любой приказ движения/атаки (и сброс
+# приказа после применения способности) превращается в «атаковать цель». Способности и
+# предметы применять можно — после них Колибри возвращается к цели.
 
 func _frenzy_redirect() -> bool:
 	if frenzy == null or not frenzy.engage():
@@ -217,19 +219,7 @@ func _frenzy_redirect() -> bool:
 	return true
 
 
-func order_use_item(slot: int, target_unit: Unit = null, target_point := Vector3.ZERO) -> bool:
-	var item := get_item(slot)
-	var instant := item != null and item.target_type == Ability.TargetType.NO_TARGET and item.cast_point <= 0.0
-	if frenzy != null and frenzy.active and not instant:
-		cast_failed.emit(item, "Колибри в неистовстве")
-		return false
-	return super(slot, target_unit, target_point)
-
-
 func order_cast(index: int, target_unit: Unit = null, target_point := Vector3.ZERO) -> bool:
-	if frenzy != null and frenzy.active:
-		cast_failed.emit(get_ability(index), "Колибри в неистовстве")
-		return false
 	if is_dashing():
 		if get_ability(index) == null or not get_ability(index).can_cast():
 			return super(index, target_unit, target_point)
@@ -712,7 +702,8 @@ class Frenzy extends Ability:
 		}
 		description = "Колибри набрасывается на врага и {duration} сек колет только его: " \
 			+ "+{attack_speed} к скорости атаки и {lifesteal}% вампиризма. Если враг выжил, " \
-			+ "в конце он оглушён на {stun} сек. Оглушение Колибри прерывает ульту."
+			+ "в конце он оглушён на {stun} сек. Колибри пролетает сквозь крипов и героев, " \
+			+ "способности применять можно. Оглушение Колибри прерывает ульту."
 
 	## Цель убежала так далеко (телепорт, рывок) — ульта заканчивается.
 	const LEASH := 12.0
@@ -733,7 +724,8 @@ class Frenzy extends Ability:
 		_left = get_value("duration")
 		var buff := AuraModifier.new(&"frenzy", owner, _left, FrenzyMark.COLOR, "FrenzyAura").named("Неистовство")
 		buff.icon = ICON_FRENZY
-		buff \
+		# Летит к цели над крипами и героями — никого не обходит.
+		buff.with_state(Unit.State.PHASED) \
 			.with_bonus(Unit.Stat.ATTACK_SPEED, get_value("attack_speed")) \
 			.with_bonus(Unit.Stat.LIFESTEAL, get_value("lifesteal") / 100.0) \
 			.apply_to(owner)

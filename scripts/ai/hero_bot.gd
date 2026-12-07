@@ -180,9 +180,11 @@ func _think() -> void:
 	# Идёт применение способности — не мешаем.
 	if hero.order == Actor.Order.CAST:
 		return
-	# Колибри в «Неистовстве» сама бьёт цель — приказы всё равно не слушает.
+	# Колибри в «Неистовстве» сама бьёт цель; бот только добавляет способности по ней.
 	if hero is Hummingbird and (hero as Hummingbird).frenzy.active:
-		_decide("неистовство")
+		var frenzy_target := (hero as Hummingbird).frenzy.target as Hero
+		if frenzy_target == null or not _use_abilities(frenzy_target, "fight"):
+			_decide("неистовство")
 		return
 
 	# Схватило щупальце Inkwell — бьём щупальце (4 удара его ломают).

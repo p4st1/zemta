@@ -7,20 +7,39 @@ extends RefCounted
 ##
 ##   SoundFx.play(unit, stream)          — один раз, звук едет вместе с юнитом;
 ##   SoundFx.play_at(node, point, stream) — один раз в точке мира (не двигается);
+##   SoundFx.play_near(unit, stream)     — тихий звук «из-под ног» (шаги): слышно, только
+##                                         если камера прямо над юнитом;
 ##   SoundFx.play_loop(unit, stream)     — петля на своём проигрывателе (вернёт его);
+##                                         near = true — тоже «из-под ног» (жужжание крыльев);
 ##   SoundFx.fade_out(player, time)      — плавно убрать петлю и удалить проигрыватель;
 ##   SoundFx.variants([a, b, c])         — один звук из нескольких вариантов, без повтора подряд.
 
 ## На таком расстоянии звук звучит в полную громкость, дальше — тише.
-const UNIT_SIZE := 14.0
-## Дальше этого — тишина (за краем экрана при обычном приближении).
-const MAX_DISTANCE := 55.0
+## Уши в 8 м над центром экрана: герой в центре слышен полностью, у края экрана — заметно тише.
+const UNIT_SIZE := 8.0
+## Дальше этого — тишина (чуть дальше края экрана при обычном приближении).
+const MAX_DISTANCE := 40.0
+## Звуки «из-под ног»: гаснут по квадрату расстояния. Уши висят в 8 м над центром экрана,
+## поэтому даже у героя в центре такой звук тише обычного, а в паре метров от центра почти
+## не слышен.
+const NEAR_UNIT_SIZE := 5.0
+const NEAR_MAX_DISTANCE := 20.0
 
 
 static func play(unit: Node3D, stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> AudioStreamPlayer3D:
 	if unit == null or stream == null or not unit.is_inside_tree():
 		return null
 	var player := _make_player(stream, volume_db, pitch)
+	unit.add_child(player)
+	player.finished.connect(player.queue_free)
+	player.play()
+	return player
+
+
+static func play_near(unit: Node3D, stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> AudioStreamPlayer3D:
+	if unit == null or stream == null or not unit.is_inside_tree():
+		return null
+	var player := _make_player(stream, volume_db, pitch, true)
 	unit.add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
@@ -38,10 +57,10 @@ static func play_at(any_node: Node, point: Vector3, stream: AudioStream, volume_
 	return player
 
 
-static func play_loop(unit: Node3D, stream: AudioStream, volume_db := 0.0) -> AudioStreamPlayer3D:
+static func play_loop(unit: Node3D, stream: AudioStream, volume_db := 0.0, near := false) -> AudioStreamPlayer3D:
 	if unit == null or stream == null or not unit.is_inside_tree():
 		return null
-	var player := _make_player(stream, volume_db, 1.0)
+	var player := _make_player(stream, volume_db, 1.0, near)
 	unit.add_child(player)
 	player.play()
 	return player
@@ -67,14 +86,20 @@ static func fade_out(player: AudioStreamPlayer3D, time: float) -> void:
 	tween.tween_callback(player.queue_free)
 
 
-static func _make_player(stream: AudioStream, volume_db: float, pitch: float) -> AudioStreamPlayer3D:
+static func _make_player(stream: AudioStream, volume_db: float, pitch: float, near := false) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.stream = stream
 	player.volume_db = volume_db
 	player.pitch_scale = pitch
-	player.unit_size = UNIT_SIZE
-	player.max_distance = MAX_DISTANCE
-	player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	player.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
-	player.position.y = 1.0
+	if near:
+		player.unit_size = NEAR_UNIT_SIZE
+		player.max_distance = NEAR_MAX_DISTANCE
+		player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE
+		player.position.y = 0.1
+	else:
+		player.unit_size = UNIT_SIZE
+		player.max_distance = MAX_DISTANCE
+		player.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		player.position.y = 1.0
 	return player

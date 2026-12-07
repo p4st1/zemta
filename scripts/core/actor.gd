@@ -414,6 +414,14 @@ func _next_path_point(point: Vector3) -> Vector3:
 func _apply_movement() -> void:
 	is_moving = _desired_velocity.length_squared() > 0.0001
 	if _has_navigation():
+		# Сквозь юнитов: выходим из обхода (никого не обходим, нас тоже) и идём напрямую.
+		var phased := has_state(State.PHASED)
+		if phased == _nav_agent.avoidance_enabled and not is_dead:
+			_nav_agent.avoidance_enabled = not phased
+		if phased:
+			if is_moving:
+				_step_by(_desired_velocity)
+			return
 		# Скорость пройдёт через обход других юнитов и вернётся в _on_velocity_computed.
 		_nav_agent.max_speed = get_move_speed()
 		_nav_agent.velocity = _desired_velocity
@@ -424,9 +432,14 @@ func _apply_movement() -> void:
 func _on_velocity_computed(safe_velocity: Vector3) -> void:
 	# Без навигационной сетки двигаемся напрямую в _apply_movement, а «ближайшая
 	# точка» пустой карты — это (0,0,0), так что колбэк надо игнорировать.
-	if not is_moving or is_dead or not _has_navigation():
+	if not is_moving or is_dead or not _has_navigation() or has_state(State.PHASED):
 		return
-	var new_position := global_position + _flat(safe_velocity) * _delta
+	_step_by(safe_velocity)
+
+
+## Шаг по навигационной сетке со скоростью velocity (за этот кадр).
+func _step_by(velocity: Vector3) -> void:
+	var new_position := global_position + _flat(velocity) * _delta
 	# Не даём обходу вытолкнуть юнита за пределы проходимой области.
 	var map := get_world_3d().navigation_map
 	new_position = NavigationServer3D.map_get_closest_point(map, new_position)
