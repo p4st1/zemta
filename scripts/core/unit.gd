@@ -149,6 +149,7 @@ var _stats_frame := -1
 var _flat_cache := {}
 var _percent_cache := {}
 var _state_cache := {}
+var _stat_value_cache := {}
 
 
 ## Забыть запомненные бонусы и состояния: изменились эффекты, предметы или способности.
@@ -156,6 +157,7 @@ func invalidate_stats() -> void:
 	_flat_cache.clear()
 	_percent_cache.clear()
 	_state_cache.clear()
+	_stat_value_cache.clear()
 
 
 func _refresh_stats_cache() -> void:
@@ -194,9 +196,17 @@ func get_percent_bonus(stat: Stat) -> float:
 	return total
 
 
-## (база + плоские бонусы) * (1 + процентные бонусы)
+## (база + плоские бонусы) * (1 + процентные бонусы). Запоминается до конца тика
+## (ключ — стат и база: сменилась база — посчитаем заново).
 func compute_stat(stat: Stat, base_value: float) -> float:
-	return (base_value + get_flat_bonus(stat)) * (1.0 + get_percent_bonus(stat))
+	_refresh_stats_cache()
+	var key := Vector2(stat, base_value)
+	var cached: Variant = _stat_value_cache.get(key)
+	if cached != null:
+		return cached
+	var value := (base_value + get_flat_bonus(stat)) * (1.0 + get_percent_bonus(stat))
+	_stat_value_cache[key] = value
+	return value
 
 
 func get_max_health() -> float:

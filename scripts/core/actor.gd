@@ -362,15 +362,20 @@ func is_deniable(target: Unit) -> bool:
 	return target.get_health_fraction() < threshold
 
 
+## Самый крупный радиус цели (здания) — для грубой отсечки по расстоянию.
+const MAX_TARGET_RADIUS := 6.0
+
 ## Ближайший враг в радиусе. Наследники меняют приоритеты через _target_score().
 func find_auto_target(radius: float) -> Unit:
 	var best: Unit = null
 	var best_score := INF
+	# Сначала дешёвые проверки (команда, грубое расстояние), потом остальное.
+	var rough := radius + collision_radius + MAX_TARGET_RADIUS
 	for node in get_tree().get_nodes_in_group("units"):
 		var unit := node as Unit
-		if unit == null or not is_enemy_of(unit) or not Unit.is_valid_target(unit):
+		if unit == null or not is_enemy_of(unit) or flat_distance_to(unit.global_position) > rough:
 			continue
-		if edge_distance_to(unit) > radius:
+		if not Unit.is_valid_target(unit) or edge_distance_to(unit) > radius:
 			continue
 		var score := _target_score(unit)
 		if score < best_score:
@@ -382,7 +387,8 @@ func find_auto_target(radius: float) -> Unit:
 ## Вражеский герой в радиусе, который сейчас атакует нашего героя (тоже в радиусе).
 ## Нужен для «агро»: башни и крипы переключаются на такого героя.
 func find_hero_aggressor(radius: float) -> Unit:
-	for node in get_tree().get_nodes_in_group("units"):
+	# Героев единицы, юнитов — десятки: перебираем только группу героев.
+	for node in get_tree().get_nodes_in_group("heroes"):
 		var enemy := node as Actor
 		if enemy == null or enemy.kind != Kind.HERO or not is_enemy_of(enemy):
 			continue

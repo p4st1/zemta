@@ -238,6 +238,8 @@ func add_experience(amount: int) -> void:
 	experience += amount
 	while level < MAX_LEVEL and experience >= XP_TABLE[level]:
 		level += 1
+		# Атрибуты выросли — бонусы от них тоже.
+		invalidate_stats()
 		skill_points += 1
 		leveled_up.emit(level)
 		CombatFx.level_up(self)

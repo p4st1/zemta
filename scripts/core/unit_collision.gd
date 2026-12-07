@@ -23,8 +23,10 @@ static func nearby(unit: Actor, point: Vector3, reach: float) -> Array[Actor]:
 	var high := _cell(point + Vector3(reach, 0.0, reach))
 	for x in range(low.x, high.x + 1):
 		for y in range(low.y, high.y + 1):
-			var bucket: Array = _grid.get(Vector2i(x, y), [])
-			for other: Actor in bucket:
+			var key := Vector2i(x, y)
+			if not _grid.has(key):
+				continue
+			for other: Actor in _grid[key]:
 				if other != unit and is_instance_valid(other) and other.blocks_movement():
 					result.append(other)
 	return result
