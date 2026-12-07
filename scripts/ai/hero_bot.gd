@@ -86,6 +86,12 @@ const ROLL_ESCAPE_HEALTH := 0.35
 ## Сколько расходников держать в сумке (докупаются у фонтана, пока хватает золота).
 const SALVE_STOCK := 2
 const TEA_STOCK := 2
+## Предметы на характеристики — по очереди (здоровье, броня, урон), на лишнее золото.
+## Два слота оставляем под мазь и чай.
+const STAT_ITEMS: Array[StringName] = [&"vitality_amulet", &"chain_mail", &"cleaver"]
+const CONSUMABLE_SLOTS := 2
+## Ближе к фонтану курьера не зовём — быстрее дойти самому.
+const COURIER_MIN_DISTANCE := 25.0
 ## Пить, только если враждебный герой не ближе этого (его урон сбивает лечение).
 const DRINK_SAFE_DISTANCE := 8.0
 ## Пить, если не хватает хотя бы такой доли того, что восстановит расходник.
@@ -334,12 +340,54 @@ func _can_harass(enemy: Hero) -> bool:
 # =====================================================================================
 
 ## У фонтана (или мёртвым) докупаем мазь и чай до запаса.
+## Покупки. У фонтана (или мёртвым) — сразу в сумку; на линии — в тайник, а привезёт курьер.
+## Считаем всё своё: сумку, тайник и то, что уже везёт курьер.
 func _shop() -> void:
-	if not hero.is_dead and not hero.is_in_shop_range():
-		return
+	var at_shop := hero.can_shop_here()
 	for want: Array in [[&"healing_salve", SALVE_STOCK], [&"mana_tea", TEA_STOCK]]:
-		while hero.count_item(want[0]) < want[1] and hero.get_buy_error(want[0]).is_empty():
+		# С линии расходники докупаем, только когда кончились: не гоняем курьера за каждой банкой.
+		if not at_shop and _owned(want[0]) > 0:
+			continue
+		while _owned(want[0]) < want[1] and hero.get_buy_error(want[0]).is_empty():
 			hero.buy_item(want[0])
+	# Остаток — в характеристики: каждый раз того, чего у нас меньше всего.
+	while _stat_item_count() < hero.items.size() - CONSUMABLE_SLOTS:
+		var pick := STAT_ITEMS[0]
+		for item_id in STAT_ITEMS:
+			if _owned(item_id) < _owned(pick):
+				pick = item_id
+		if not hero.get_buy_error(pick).is_empty() or not hero.buy_item(pick):
+			break
+	_call_courier()
+
+
+## Зовём курьера, если в тайнике есть что-то, что влезет в сумку. Не зовём, когда сами
+## идём к фонтану (заберём тайник там) или уже рядом с ним.
+func _call_courier() -> void:
+	var courier := hero.courier
+	if courier == null or hero.is_dead or not hero.has_stash_items() or not hero.stash_fits_bag():
+		return
+	if state == State.RETREAT or hero.flat_distance_to(MapLayout.get_fountain_position(hero.team)) < COURIER_MIN_DISTANCE:
+		return
+	if courier.get_deliver_error().is_empty() and courier.order_deliver():
+		_decide("зову курьера")
+
+
+## Сколько штук предмета у нас всего: в сумке, в тайнике и у курьера.
+func _owned(item_id: StringName) -> int:
+	var total := hero.count_item(item_id) + hero.count_in_stash(item_id)
+	if hero.courier != null:
+		for item in hero.courier.cargo:
+			if item.id == item_id:
+				total += maxi(item.charges, 1)
+	return total
+
+
+func _stat_item_count() -> int:
+	var total := 0
+	for item_id in STAT_ITEMS:
+		total += _owned(item_id)
+	return total
 
 
 ## Пьём мазь/чай, когда не хватает здоровья/маны, лечение не пропадёт зря, рядом нет

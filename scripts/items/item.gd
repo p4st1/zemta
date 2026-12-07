@@ -33,7 +33,7 @@ func _init() -> void:
 
 ## Все предметы магазина, по порядку показа.
 static func catalog() -> Array[Item]:
-	return [HealingSalve.new(), ManaTea.new()]
+	return [HealingSalve.new(), ManaTea.new(), Cleaver.new(), ChainMail.new(), VitalityAmulet.new()]
 
 
 ## Новый предмет по id (или null).
@@ -157,6 +157,94 @@ class ManaTea extends Item:
 			var x := (-5.0 + k * 7.0) * s
 			canvas.draw_polyline(PackedVector2Array([c + Vector2(x, -9 * s), c + Vector2(x + 3 * s, -13 * s),
 				c + Vector2(x, -17 * s)]), Color(0.85, 0.9, 1.0, 0.8), 1.5 * s)
+
+
+# =====================================================================================
+# Предметы на характеристики: работают сами, пока лежат в инвентаре
+# =====================================================================================
+
+## Предмет с постоянной прибавкой к одной характеристике. Применять не нужно.
+class StatItem extends Item:
+	func _init() -> void:
+		super()
+		target_type = TargetType.PASSIVE
+
+	## Прибавка stat на amount; в описании — «{key}».
+	func _set_bonus(stat: int, key: String, amount: float) -> void:
+		flat_bonuses[stat] = amount
+		values[key] = [amount]
+
+
+## Тесак: +урон.
+class Cleaver extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"cleaver"
+		display_name = "Тесак"
+		icon_color = Color(0.75, 0.75, 0.8)
+		price = 500
+		_set_bonus(Unit.Stat.DAMAGE, "damage", 15.0)
+		description = "+{damage} к урону от атаки."
+
+	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
+		canvas.draw_rect(rect, Color(0.24, 0.12, 0.10))
+		var c := rect.get_center()
+		var s := rect.size.x / 44.0
+		# Широкое лезвие наискосок и деревянная рукоять.
+		var blade := PackedVector2Array([c + Vector2(-14, 2) * s, c + Vector2(4, -16) * s,
+			c + Vector2(13, -7) * s, c + Vector2(-5, 11) * s])
+		canvas.draw_colored_polygon(blade, Color(0.82, 0.84, 0.88))
+		canvas.draw_line(c + Vector2(4, -16) * s, c + Vector2(13, -7) * s, Color(1, 1, 1), 1.5 * s)
+		canvas.draw_line(c + Vector2(-3, 9) * s, c + Vector2(-13, 19) * s, Color(0.5, 0.3, 0.15), 5.0 * s)
+
+
+## Кольчуга: +броня.
+class ChainMail extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"chain_mail"
+		display_name = "Кольчуга"
+		icon_color = Color(0.55, 0.6, 0.65)
+		price = 450
+		_set_bonus(Unit.Stat.ARMOR, "armor", 5.0)
+		description = "+{armor} к броне: меньше урона от атак."
+
+	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
+		canvas.draw_rect(rect, Color(0.14, 0.16, 0.20))
+		var c := rect.get_center()
+		var s := rect.size.x / 44.0
+		# Рубаха: туловище и рукава, сверху — сетка колечек.
+		var shirt := PackedVector2Array([c + Vector2(-8, -14) * s, c + Vector2(8, -14) * s,
+			c + Vector2(17, -6) * s, c + Vector2(12, 0) * s, c + Vector2(10, -3) * s,
+			c + Vector2(10, 15) * s, c + Vector2(-10, 15) * s, c + Vector2(-10, -3) * s,
+			c + Vector2(-12, 0) * s, c + Vector2(-17, -6) * s])
+		canvas.draw_colored_polygon(shirt, Color(0.6, 0.64, 0.7))
+		for row in 5:
+			for col in 4:
+				var p := c + Vector2(-6.0 + col * 4.0 + (2.0 if row % 2 == 1 else 0.0), -8.0 + row * 5.0) * s
+				canvas.draw_arc(p, 1.8 * s, 0.0, TAU, 8, Color(0.32, 0.35, 0.4), 1.0 * s)
+
+
+## Амулет здоровья: +максимум здоровья.
+class VitalityAmulet extends StatItem:
+	func _init() -> void:
+		super()
+		id = &"vitality_amulet"
+		display_name = "Амулет здоровья"
+		icon_color = Color(0.85, 0.25, 0.3)
+		price = 500
+		_set_bonus(Unit.Stat.MAX_HEALTH, "health", 250.0)
+		description = "+{health} к максимуму здоровья."
+
+	func draw_icon(canvas: CanvasItem, rect: Rect2) -> void:
+		canvas.draw_rect(rect, Color(0.22, 0.08, 0.10))
+		var c := rect.get_center()
+		var s := rect.size.x / 44.0
+		# Шнурок и красный камень в золотой оправе.
+		canvas.draw_arc(c + Vector2(0, -6) * s, 13.0 * s, PI * 1.05, PI * 1.95, 16, Color(0.55, 0.4, 0.25), 1.5 * s)
+		canvas.draw_circle(c + Vector2(0, 5) * s, 10.0 * s, Color(0.95, 0.75, 0.3))
+		canvas.draw_circle(c + Vector2(0, 5) * s, 7.0 * s, Color(0.85, 0.15, 0.2))
+		canvas.draw_circle(c + Vector2(-2.5, 2.5) * s, 2.0 * s, Color(1.0, 0.7, 0.7))
 
 
 ## Восстановление от расходника: сбивается уроном от вражеского героя или башни.

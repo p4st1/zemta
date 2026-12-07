@@ -190,6 +190,8 @@ func _get_bar_height(unit: Unit) -> float:
 		return CORE_BAR_HEIGHT
 	if unit.kind == Unit.Kind.BUILDING:
 		return TOWER_BAR_HEIGHT
+	if unit is Courier:
+		return Courier.BAR_HEIGHT
 	return CREEP_BAR_HEIGHT
 
 

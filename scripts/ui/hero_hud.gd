@@ -25,6 +25,9 @@ const ITEM_SLOT_SIZE := 38.0
 const ITEM_SLOT_GAP := 6.0
 const ITEMS_X := 566.0
 const ITEMS_Y := 10.0
+## Тайник: полоска маленьких слотов над сумкой (видна, когда в тайнике что-то есть).
+const STASH_SLOT_SIZE := 26.0
+const STASH_SLOT_GAP := 3.0
 const ITEM_COLUMNS := 3
 const HEALTH_BAR_Y := 98.0
 const MANA_BAR_Y := 116.0
@@ -71,6 +74,8 @@ var _font: Font = null
 var _portrait: HeroPortrait = null
 ## Магазин: кнопка над золотом и окно со списком предметов.
 var shop: ShopPanel = null
+## Кнопка курьера «Доставить (F)» над кнопкой магазина.
+var courier_button: CourierButton = null
 ## Маленькие живые портреты остальных героев для верхней панели: Hero -> HeroPortrait.
 var _mini_portraits := {}
 var _panel: Control = null
@@ -95,6 +100,11 @@ func setup(p_hero: Hero, p_controller: PlayerController) -> void:
 		shop.name = "Shop"
 		add_child(shop)
 	shop.setup(hero, self)
+	if courier_button == null:
+		courier_button = CourierButton.new()
+		courier_button.name = "CourierButton"
+		add_child(courier_button)
+	courier_button.setup(hero, self)
 	controller.message.connect(show_message)
 	for i in _slots.size():
 		_slots[i].ability_index = i
@@ -186,6 +196,7 @@ func _draw() -> void:
 	if hero == null:
 		return
 	_draw_buffs()
+	_draw_stash()
 	_draw_gold_box()
 	_draw_score_box()
 	_draw_message()
@@ -322,6 +333,35 @@ func _draw_buffs() -> void:
 		x += BUFF_SIZE + 5.0
 
 
+func _draw_stash() -> void:
+	if not hero.has_stash_items():
+		return
+	var count := Hero.STASH_SIZE
+	var width := count * STASH_SLOT_SIZE + (count - 1) * STASH_SLOT_GAP
+	var right := _panel.position.x + PANEL_SIZE.x - 6.0
+	var top := _panel.position.y - STASH_SLOT_SIZE - 8.0
+	var back := Rect2(right - width - 6.0, top - 20.0, width + 12.0, STASH_SLOT_SIZE + 26.0)
+	draw_rect(back, Color(COLOR_PANEL, 0.92))
+	draw_rect(back, COLOR_PANEL_EDGE, false, 1.0)
+	draw_string(_font, Vector2(back.position.x + 6.0, top - 6.0), "Тайник — F: привезёт курьер",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COLOR_DIM)
+	for i in count:
+		var rect := Rect2(right - width + i * (STASH_SLOT_SIZE + STASH_SLOT_GAP), top, STASH_SLOT_SIZE, STASH_SLOT_SIZE)
+		var item := hero.get_stash_item(i)
+		if item == null:
+			draw_rect(rect, Color(0.03, 0.03, 0.04, 0.9))
+			draw_rect(rect, COLOR_PANEL_EDGE.darkened(0.3), false, 1.0)
+			continue
+		item.draw_icon(self, rect)
+		draw_rect(rect, COLOR_PANEL_EDGE.lightened(0.2), false, 1.0)
+		if item.is_consumable:
+			var text := str(item.charges)
+			var text_width := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			draw_rect(Rect2(rect.end.x - text_width - 4.0, rect.end.y - 12.0, text_width + 3.0, 11.0), Color(0, 0, 0, 0.7))
+			draw_string(_font, Vector2(rect.end.x - text_width - 2.5, rect.end.y - 3.0), text,
+					HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+
+
 func _draw_message() -> void:
 	if _message_time <= 0.0:
 		return
@@ -356,7 +396,10 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 		title += "  (x%d)" % item.charges
 	lines.append([title, 15, COLOR_TEXT])
 	lines.append([item.get_description(), 12, COLOR_TEXT])
-	lines.append(["Клавиша %d или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
+	if item.is_passive():
+		lines.append(["Работает сам, пока лежит в сумке", 11, COLOR_DIM])
+	else:
+		lines.append(["Клавиша %d или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	_draw_tooltip_box(lines, slot)
 
 

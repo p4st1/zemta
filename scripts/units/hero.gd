@@ -26,6 +26,8 @@ signal ability_cast(ability: Ability)
 signal cast_failed(ability: Ability, reason: String)
 ## Купили, потратили или выбросили предмет.
 signal inventory_changed()
+## Куплен предмет (в сумку или в тайник).
+signal item_bought(item_id: StringName)
 
 enum Attribute { STRENGTH, AGILITY, INTELLIGENCE }
 
@@ -49,6 +51,8 @@ const STARTING_GOLD := 600
 ## Пассивный доход после 0:00.
 const GOLD_PER_SECOND := 1.5
 const INVENTORY_SIZE := 6
+## Тайник у фонтана: сюда попадают покупки, сделанные вдали от фонтана.
+const STASH_SIZE := 6
 ## Покупать можно у своего фонтана (в этом радиусе) — или пока мёртв.
 const SHOP_RADIUS := 12.0
 
@@ -93,6 +97,11 @@ var last_hits := 0
 var denies := 0
 ## Слоты предметов (null — пустой слот).
 var items: Array = []
+## Тайник у фонтана (null — пустой слот). Предметы оттуда не дают бонусов, пока не попадут
+## в сумку: сам герой забирает их у фонтана, издалека — привезёт курьер.
+var stash: Array = []
+## Свой курьер (Game создаёт его вместе с героем).
+var courier: Courier = null
 ## Способности героя (заполняются наследниками через add_ability): Q, W, E, R.
 var abilities: Array[Ability] = []
 ## Способность, которая применяется прямо сейчас.
@@ -114,6 +123,7 @@ func _init() -> void:
 	acquisition_range = 6.0
 	collision_radius = 0.5
 	items.resize(INVENTORY_SIZE)
+	stash.resize(STASH_SIZE)
 
 
 func _ready() -> void:
@@ -136,6 +146,8 @@ func _physics_process(delta: float) -> void:
 	for item in items:
 		if item != null:
 			(item as Item).tick(delta)
+	if has_stash_items() and is_in_shop_range():
+		take_stash()
 
 
 # --- Атрибуты -------------------------------------------------------------------
@@ -352,15 +364,17 @@ func get_item(slot: int) -> Item:
 
 ## Сколько штук (зарядов) предмета с этим id в инвентаре.
 func count_item(item_id: StringName) -> int:
-	var total := 0
-	for item in items:
-		if item != null and (item as Item).id == item_id:
-			total += maxi((item as Item).charges, 1)
-	return total
+	return _count_in(items, item_id)
 
 
 func is_in_shop_range() -> bool:
 	return flat_distance_to(MapLayout.get_fountain_position(team)) <= SHOP_RADIUS
+
+
+## Покупать в сумку можно у своего фонтана или пока герой мёртв; в другом месте —
+## покупка уходит в тайник.
+func can_shop_here() -> bool:
+	return is_dead or is_in_shop_range()
 
 
 ## Почему сейчас нельзя купить предмет ("" — можно).
@@ -368,31 +382,98 @@ func get_buy_error(item_id: StringName) -> String:
 	var item := Item.create(item_id)
 	if item == null:
 		return "Такого предмета нет"
-	if not is_dead and not is_in_shop_range():
-		return "Магазин — у своего фонтана"
 	if gold < item.price:
 		return "Не хватает золота"
-	if _stack_for(item) == null and not has_free_slot():
-		return "Нет места в инвентаре"
+	if _buy_slots(item) == null:
+		return "Нет места ни в сумке, ни в тайнике" if can_shop_here() else "Тайник полон"
 	return ""
 
 
 ## Покупает предмет: расходник добавляется зарядом к такому же, иначе — в свободный слот.
+## У фонтана — в сумку (если в ней нет места — в тайник), вдали — в тайник.
 func buy_item(item_id: StringName) -> bool:
 	if not get_buy_error(item_id).is_empty():
 		return false
 	var item := Item.create(item_id)
 	spend_gold(item.price)
-	var stack := _stack_for(item)
-	if stack != null:
-		stack.charges += 1
-	else:
-		item.owner = self
-		if item.is_consumable:
-			item.charges = 1
-		items[get_free_slot()] = item
+	_put_into(_buy_slots(item), item)
+	inventory_changed.emit()
+	item_bought.emit(item_id)
+	return true
+
+
+## Будет ли покупка лежать в тайнике (а не в сумке).
+func buys_into_stash(item_id: StringName) -> bool:
+	var item := Item.create(item_id)
+	return item != null and is_same(_buy_slots(item), stash)
+
+
+func has_stash_items() -> bool:
+	for item in stash:
+		if item != null:
+			return true
+	return false
+
+
+func get_stash_item(slot: int) -> Item:
+	return stash[slot] as Item if slot >= 0 and slot < stash.size() else null
+
+
+## Сколько штук (зарядов) предмета в тайнике.
+func count_in_stash(item_id: StringName) -> int:
+	return _count_in(stash, item_id)
+
+
+## Влезет ли в сумку хоть что-то из тайника (иначе курьер привезёт всё обратно).
+func stash_fits_bag() -> bool:
+	for item in stash:
+		if item != null and _can_put(items, item):
+			return true
+	return false
+
+
+## Забирает всё из тайника (для курьера).
+func take_all_stash() -> Array[Item]:
+	var taken: Array[Item] = []
+	for i in stash.size():
+		if stash[i] != null:
+			taken.append(stash[i])
+			stash[i] = null
+	if not taken.is_empty():
+		inventory_changed.emit()
+	return taken
+
+
+## Кладёт привезённый предмет в сумку. false — не влез.
+func receive_item(item: Item) -> bool:
+	if not _can_put(items, item):
+		return false
+	_put_into(items, item)
 	inventory_changed.emit()
 	return true
+
+
+## Возвращает предмет в тайник (курьер привёз обратно). false — тайник полон.
+func put_into_stash(item: Item) -> bool:
+	if not _can_put(stash, item):
+		return false
+	_put_into(stash, item)
+	inventory_changed.emit()
+	return true
+
+
+## Перекладывает предметы из тайника в сумку, сколько влезет. true — что-то переложили.
+func take_stash() -> bool:
+	var moved := false
+	for i in stash.size():
+		var item := stash[i] as Item
+		if item != null and _can_put(items, item):
+			stash[i] = null
+			_put_into(items, item)
+			moved = true
+	if moved:
+		inventory_changed.emit()
+	return moved
 
 
 func remove_item(item: Item) -> void:
@@ -405,14 +486,47 @@ func remove_item(item: Item) -> void:
 	inventory_changed.emit()
 
 
-## Тот же расходник, к которому можно добавить заряд (или null).
-func _stack_for(item: Item) -> Item:
+## Куда ляжет покупка: сумка, тайник или null (некуда).
+func _buy_slots(item: Item) -> Variant:
+	if can_shop_here() and _can_put(items, item):
+		return items
+	if _can_put(stash, item):
+		return stash
+	return null
+
+
+func _can_put(slots: Array, item: Item) -> bool:
+	return _stack_in(slots, item, maxi(item.charges, 1)) != null or slots.has(null)
+
+
+## Кладёт предмет в слоты: заряды расходника — к такому же, иначе — в свободный слот.
+func _put_into(slots: Array, item: Item) -> void:
+	item.owner = self
+	if item.is_consumable:
+		item.charges = maxi(item.charges, 1)
+	var stack := _stack_in(slots, item, item.charges)
+	if stack != null:
+		stack.charges += item.charges
+	else:
+		slots[slots.find(null)] = item
+
+
+## Тот же расходник, в который влезет ещё amount зарядов (или null).
+func _stack_in(slots: Array, item: Item, amount: int) -> Item:
 	if not item.is_consumable:
 		return null
-	for other in items:
-		if other != null and (other as Item).id == item.id and (other as Item).charges < item.max_charges:
+	for other in slots:
+		if other != null and (other as Item).id == item.id and (other as Item).charges + amount <= item.max_charges:
 			return other
 	return null
+
+
+func _count_in(slots: Array, item_id: StringName) -> int:
+	var total := 0
+	for item in slots:
+		if item != null and (item as Item).id == item_id:
+			total += maxi((item as Item).charges, 1)
+	return total
 
 
 # --- Награды ---------------------------------------------------------------------------
@@ -448,6 +562,10 @@ static func on_unit_died(dead: Unit, killer: Unit) -> void:
 				killer_hero.kills += 1
 				killer_hero.bounty_earned.emit(dead, gold)
 			_share_experience(tree, dead, HERO_KILL_XP_BASE + HERO_KILL_XP_PER_LEVEL * victim.level)
+		Kind.COURIER:
+			if killer_hero != null and not denied:
+				killer_hero.add_gold(Courier.KILL_GOLD)
+				killer_hero.bounty_earned.emit(dead, Courier.KILL_GOLD)
 		Kind.BUILDING:
 			# Здание: награду получает вся вражеская команда, если его не добили свои.
 			if not denied and dead.bounty_gold_min > 0:

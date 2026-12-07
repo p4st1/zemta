@@ -40,6 +40,7 @@ var units_root: Node3D = null
 var towers: Array[Tower] = []
 var cores := {}  # Unit.Team -> Core
 var fountains := {}  # Unit.Team -> Fountain
+var couriers: Array[Courier] = []
 var is_game_over := false
 var winner: Unit.Team = Unit.Team.NEUTRAL
 var lighting: WorldLighting = null
@@ -229,6 +230,11 @@ func _spawn_hero(hero: Hero, team: Unit.Team, side_offset := 0.0) -> Hero:
 		to_center.y = 0.0
 		hero.position += to_center.normalized().cross(Vector3.UP) * side_offset
 	units_root.add_child(hero)
+	# Свой курьер у каждого героя; курьеры союзников стоят по разные стороны фонтана.
+	var same_team := couriers.filter(func(c: Courier) -> bool: return c.team == team).size()
+	hero.courier = Courier.create(hero, 1.0 if same_team % 2 == 0 else -1.0)
+	units_root.add_child(hero.courier)
+	couriers.append(hero.courier)
 	return hero
 
 

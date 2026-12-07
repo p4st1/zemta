@@ -24,7 +24,8 @@ signal damage_redirected(unit: Unit, amount: float, redirect_to: Unit)
 
 enum Team { NEUTRAL, DAWN, DUSK }
 ## WARD — вызванный неподвижный объект (щупальце Inkwell): за него ни золота, ни опыта.
-enum Kind { HERO, CREEP, BUILDING, WARD }
+## COURIER — курьер команды (Courier): за него золото убийце.
+enum Kind { HERO, CREEP, BUILDING, WARD, COURIER }
 enum DamageType { PHYSICAL, MAGICAL, PURE }
 
 enum Stat {

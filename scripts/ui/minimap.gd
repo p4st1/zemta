@@ -157,6 +157,8 @@ func _draw() -> void:
 			_draw_square(p, 11.0, color)
 		elif unit.kind == Unit.Kind.BUILDING:
 			_draw_square(p, 7.0, color)
+		elif unit is Courier:
+			_draw_courier(p, color)
 		else:
 			draw_rect(Rect2(p - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), color)
 
@@ -182,6 +184,14 @@ func _draw_square(center: Vector2, side: float, color: Color) -> void:
 
 
 ## Трапеция — углы экрана, спроецированные на землю.
+## Курьер — ромбик с тёмной обводкой (заметнее крипа, мельче героя).
+func _draw_courier(p: Vector2, color: Color) -> void:
+	var outline := PackedVector2Array([p + Vector2(0, -5), p + Vector2(5, 0), p + Vector2(0, 5), p + Vector2(-5, 0)])
+	var inner := PackedVector2Array([p + Vector2(0, -3.5), p + Vector2(3.5, 0), p + Vector2(0, 3.5), p + Vector2(-3.5, 0)])
+	draw_colored_polygon(outline, Color(0, 0, 0, 0.85))
+	draw_colored_polygon(inner, color.lightened(0.25))
+
+
 func _draw_camera_view() -> void:
 	if camera_rig == null:
 		return

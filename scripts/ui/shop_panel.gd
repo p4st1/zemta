@@ -3,8 +3,10 @@ extends Control
 ## Магазин: кнопка над плашкой золота (правый нижний угол) и окно со списком предметов.
 ##
 ## Открыть/закрыть — кнопкой или клавишей B, закрыть ещё и Esc. Клик по предмету — купить.
-## Покупать можно у своего фонтана (или пока герой мёртв) — Hero.get_buy_error().
+## У своего фонтана (или пока герой мёртв) покупка ложится в сумку, вдали — в тайник
+## у фонтана (Hero.buy_item).
 ## Положение плашки золота — HeroHud.GOLD_BOX_SIZE и HeroHud.CORNER_MARGIN.
+## Каждая покупка героя игрока (и кликом, и чем угодно ещё) — звук кассы.
 
 const BUTTON_HEIGHT := 30.0
 const BUTTON_GAP := 6.0
@@ -21,6 +23,10 @@ const COLOR_DIM := Color(0.60, 0.60, 0.58)
 const COLOR_GOLD := Color(1.0, 0.82, 0.30)
 const COLOR_BAD := Color(0.95, 0.35, 0.30)
 const COLOR_OK := Color(0.45, 0.85, 0.45)
+const COLOR_STASH := Color(0.95, 0.75, 0.35)
+
+const BUY_SOUND := preload("res://assets/sounds/shop/item-purchase-cash-register-long.wav")
+const BUY_VOLUME_DB := -4.0
 
 var hero: Hero = null
 var hud: HeroHud = null
@@ -32,11 +38,15 @@ var _button: Control = null
 var _window: Control = null
 var _hovered_row := -1
 var _button_hovered := false
+var _audio: AudioStreamPlayer = null
 
 
 func setup(p_hero: Hero, p_hud: HeroHud) -> void:
+	if hero != null and hero.item_bought.is_connected(_on_item_bought):
+		hero.item_bought.disconnect(_on_item_bought)
 	hero = p_hero
 	hud = p_hud
+	hero.item_bought.connect(_on_item_bought)
 
 
 func _ready() -> void:
@@ -62,6 +72,22 @@ func _ready() -> void:
 	_window.mouse_exited.connect(func() -> void: _hovered_row = -1)
 	_window.visible = false
 	add_child(_window)
+
+	_audio = AudioStreamPlayer.new()
+	_audio.stream = BUY_SOUND
+	_audio.volume_db = BUY_VOLUME_DB
+	_audio.max_polyphony = 3
+	add_child(_audio)
+
+
+## Где кнопка магазина на экране (над ней — кнопка курьера).
+func get_button_rect() -> Rect2:
+	return Rect2(_button.position, _button.size)
+
+
+func _on_item_bought(_item_id: StringName) -> void:
+	if _audio != null:
+		_audio.play()
 
 
 func toggle() -> void:
@@ -128,8 +154,8 @@ func _draw_button() -> void:
 	var back := COLOR_BACK.lerp(COLOR_GOLD, 0.25 if is_open else (0.12 if _button_hovered else 0.0))
 	_button.draw_rect(rect, back)
 	_button.draw_rect(rect, COLOR_GOLD if is_open else COLOR_EDGE, false, 1.0)
-	var in_range := hero != null and (hero.is_dead or hero.is_in_shop_range())
-	# Точка-индикатор: зелёная — у фонтана, можно покупать.
+	var in_range := hero != null and hero.can_shop_here()
+	# Точка-индикатор: зелёная — у фонтана (покупки в сумку), серая — в тайник.
 	_button.draw_circle(Vector2(14.0, rect.size.y * 0.5), 4.0, COLOR_OK if in_range else COLOR_DIM)
 	_text(_button, "Магазин  (B)", Vector2(rect.size.x * 0.5 + 6.0, rect.size.y * 0.5 + 5.0), 14,
 			COLOR_TEXT, true)
@@ -164,9 +190,9 @@ func _draw_window() -> void:
 	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_EDGE, false, 1.0)
 	_text(_window, "Магазин", Vector2(14.0, 26.0), 18, COLOR_GOLD)
 	_text(_window, "B / Esc — закрыть", Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
-	var in_range := hero.is_dead or hero.is_in_shop_range()
-	_text(_window, "У фонтана — можно покупать" if in_range else "Покупать можно только у своего фонтана",
-			Vector2(14.0, 46.0), 12, COLOR_OK if in_range else COLOR_BAD)
+	var in_range := hero.can_shop_here()
+	_text(_window, "У фонтана — покупки сразу в сумку" if in_range else "Далеко от фонтана — покупки в тайник",
+			Vector2(14.0, 46.0), 12, COLOR_OK if in_range else COLOR_STASH)
 
 	for row in _catalog.size():
 		var item := _catalog[row]
@@ -179,9 +205,13 @@ func _draw_window() -> void:
 		_window.draw_rect(icon_rect, COLOR_EDGE, false, 1.0)
 		var x := icon_rect.end.x + 12.0
 		_text(_window, item.display_name, Vector2(x, top + 21.0), 15, COLOR_TEXT)
-		var owned := hero.count_item(item.id)
-		if owned > 0:
-			_text(_window, "в сумке: %d" % owned, Vector2(x, top + 40.0), 11, COLOR_DIM)
+		var owned: PackedStringArray = []
+		if hero.count_item(item.id) > 0:
+			owned.append("в сумке: %d" % hero.count_item(item.id))
+		if hero.count_in_stash(item.id) > 0:
+			owned.append("в тайнике: %d" % hero.count_in_stash(item.id))
+		if not owned.is_empty():
+			_text(_window, ",  ".join(owned), Vector2(x, top + 40.0), 11, COLOR_DIM)
 		# Цена справа: красная, если не хватает золота.
 		var price_color := COLOR_GOLD if hero.gold >= item.price else COLOR_BAD
 		var price_x := size.x - 18.0
