@@ -7,6 +7,8 @@ extends RefCounted
 ##
 ##   SoundFx.play(unit, stream)          — один раз, звук едет вместе с юнитом;
 ##   SoundFx.play_at(node, point, stream) — один раз в точке мира (не двигается);
+##   SoundFx.play_following(node, stream) — летит за узлом (снарядом), а когда тот исчез —
+##                                         доигрывает там, где он был;
 ##   SoundFx.play_near(unit, stream)     — тихий звук «из-под ног» (шаги): слышно, только
 ##                                         если камера прямо над юнитом;
 ##   SoundFx.play_loop(unit, stream)     — петля на своём проигрывателе (вернёт его);
@@ -53,6 +55,32 @@ static func play_at(any_node: Node, point: Vector3, stream: AudioStream, volume_
 	any_node.get_tree().current_scene.add_child(player)
 	player.global_position = point + Vector3.UP
 	player.finished.connect(player.queue_free)
+	player.play()
+	return player
+
+
+static func play_following(node: Node3D, stream: AudioStream, volume_db := 0.0, pitch := 1.0) -> AudioStreamPlayer3D:
+	if node == null or stream == null or not node.is_inside_tree():
+		return null
+	var scene := node.get_tree().current_scene
+	if scene == null:
+		return play(node, stream, volume_db, pitch)
+	var player := _make_player(stream, volume_db, pitch)
+	scene.add_child(player)
+	player.global_position = node.global_position
+	# Положение передаёт узел-«поводок» внутри того, за кем летим: исчезнет вместе с ним.
+	var leash := RemoteTransform3D.new()
+	leash.update_rotation = false
+	leash.update_scale = false
+	node.add_child(leash)
+	leash.remote_path = leash.get_path_to(player)
+	# Узел может исчезнуть раньше звука — держим поводок по слабой ссылке.
+	var leash_ref: WeakRef = weakref(leash)
+	player.finished.connect(func() -> void:
+		var still := leash_ref.get_ref() as Node
+		if still != null:
+			still.queue_free()
+		player.queue_free())
 	player.play()
 	return player
 

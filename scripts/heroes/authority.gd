@@ -11,6 +11,9 @@ extends Hero
 ##                           неуязвимы к негативным эффектам, получаете меньше урона и лечитесь
 ##   R  Унизить            — притягивается к врагу цепью, наносит урон, снимает с него
 ##                           положительные эффекты и запрещает союзникам его лечить
+##
+## Звуки — assets/heroes/authority/sounds (SoundFx, порядок — в README пака): шаги в такт
+## ходьбе, замах в начале удара, удар — в точке контакта; петли — на своих проигрывателях.
 
 const SKIN_COLOR := Color(0.44, 0.52, 0.6)
 const IRON_COLOR := Color(0.42, 0.42, 0.44)
@@ -31,7 +34,46 @@ const ICON_UNDER_THE_BUNK := preload("res://assets/heroes/authority/under_the_bu
 const ICON_CHIFIR := preload("res://assets/heroes/authority/chifir.png")
 const ICON_HUMILIATE := preload("res://assets/heroes/authority/humiliate.png")
 
+const SOUNDS := "res://assets/heroes/authority/sounds/"
+const SOUND_DEATH := preload(SOUNDS + "death.wav")
+const SOUND_CHAIRS_APPEAR := preload(SOUNDS + "q_chairs_appear.wav")
+const SOUND_THINK_LOOP := preload(SOUNDS + "q_think_loop.wav")
+const SOUND_CHAIR_DAMAGE := preload(SOUNDS + "q_chair_damage.wav")
+const SOUND_CHAIR_NO_HEAL := preload(SOUNDS + "q_chair_no_heal.wav")
+const SOUND_RIDDLE_CANCEL := preload(SOUNDS + "q_cancel.wav")
+const SOUND_BUNK_DROP := preload(SOUNDS + "w_bunk_drop.wav")
+const SOUND_BUNK_LOCK := preload(SOUNDS + "w_lock_enemy.wav")
+const SOUND_BUNK_EXIT := preload(SOUNDS + "w_bunk_exit.wav")
+const SOUND_BUNK_ESCAPE := preload(SOUNDS + "w_escape.wav")
+const SOUND_CHIFIR_CAST := preload(SOUNDS + "e_cast.wav")
+const SOUND_CHIFIR_BREW := preload(SOUNDS + "e_brew.wav")
+const SOUND_CHIFIR_END := preload(SOUNDS + "e_end.wav")
+const SOUND_CHAIN_THROW := preload(SOUNDS + "r_chain_throw.wav")
+const SOUND_CHAIN_WRAP := preload(SOUNDS + "r_chain_wrap.wav")
+const SOUND_PULL_LOOP := preload(SOUNDS + "r_pull_loop.wav")
+const SOUND_SLAM := preload(SOUNDS + "r_slam.wav")
+const SOUND_HUMILIATED := preload(SOUNDS + "r_humiliated.wav")
+const SOUND_SHAME_SPREAD := preload(SOUNDS + "r_shame_spread.wav")
+const SOUND_CHAIN_BREAK := preload(SOUNDS + "r_chain_break.wav")
+static var SOUND_STEP := SoundFx.variants([preload(SOUNDS + "walk_step_1.wav"),
+	preload(SOUNDS + "walk_step_2.wav"), preload(SOUNDS + "walk_step_3.wav"),
+	preload(SOUNDS + "walk_step_4.wav")])
+static var SOUND_SWING := SoundFx.variants([preload(SOUNDS + "attack_swing_1.wav"),
+	preload(SOUNDS + "attack_swing_2.wav")])
+static var SOUND_HIT := SoundFx.variants([preload(SOUNDS + "attack_hit_1.wav"),
+	preload(SOUNDS + "attack_hit_2.wav"), preload(SOUNDS + "attack_hit_3.wav")])
+## Касание земли в клипе walk (сек): левая и правая нога в самой нижней точке.
+const STEP_TIMES: Array[float] = [0.02, 0.42]
+## Шаги — тихо и «из-под ног» (SoundFx.play_near).
+const STEP_VOLUME_DB := -4.0
+## За сколько гаснут петли: скрип стульев — после ответа, цепь — при ударе или обрыве.
+const THINK_LOOP_FADE := 0.1
+const PULL_LOOP_FADE := 0.08
+
 static var _material_cache := {}
+
+var riddle: Riddle = null
+var humiliate: Humiliate = null
 
 var _body: Node3D = null
 var _animation: AnimationPlayer = null
@@ -47,6 +89,8 @@ var _mug_holder: Node3D = null
 var _chain: Array[Node3D] = []
 ## Тянет цепь (ульта): клип pull.
 var _pulling := false
+## Позиция клипа walk в прошлом кадре (-1 — клип не играл): для шагов.
+var _walk_position := -1.0
 
 
 func _init() -> void:
@@ -68,22 +112,37 @@ func _init() -> void:
 	base_move_speed = 3.0
 	is_ranged = false
 
-	add_ability(Riddle.new())
+	riddle = add_ability(Riddle.new()) as Riddle
 	add_ability(UnderTheBunk.new())
 	add_ability(Chifir.new())
-	add_ability(Humiliate.new())
+	humiliate = add_ability(Humiliate.new()) as Humiliate
 
 
 func _ready() -> void:
 	super()
 	attack_started.connect(_on_attack_started_anim)
+	attack_started.connect(func(_target: Unit) -> void: SoundFx.play(self, SOUND_SWING))
+	attack_landed.connect(_on_attack_landed_sound)
 	ability_cast.connect(_on_ability_cast_anim)
 	respawned.connect(_on_respawned_anim)
 	_animation.animation_finished.connect(_on_visual_animation_finished)
 
 
+func _physics_process(delta: float) -> void:
+	super(delta)
+	# Пока Authority мёртв, способности не тикают — но загадка, заданная до смерти,
+	# всё равно решается вовремя (иначе стулья и их скрип висели бы до возрождения).
+	if is_dead and riddle != null:
+		riddle._on_tick(delta)
+
+
 func _process(delta: float) -> void:
 	_animate(delta)
+
+
+func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
+	if is_instance_valid(target):
+		SoundFx.play_at(self, target.global_position, SOUND_HIT)
 
 
 # =====================================================================================
@@ -146,6 +205,8 @@ class Riddle extends Ability:
 		question.display = ChairsDisplay.new()
 		question.display.setup(question)
 		unit.get_parent().add_child(question.display)
+		SoundFx.play(unit, SOUND_CHAIRS_APPEAR)
+		question.think_sound = SoundFx.play_loop(unit, SOUND_THINK_LOOP)
 		var claimed := false
 		for answerer in answerers.duplicate():
 			if answerer.is_valid() and answerer.call(question):
@@ -158,7 +219,9 @@ class Riddle extends Ability:
 			if not is_instance_valid(question.target) or question.target.is_dead:
 				_open.erase(question)
 				question.chair = -2
+				question.stop_thinking()
 				if is_instance_valid(question.display):
+					SoundFx.play_at(question.display, question.display.global_position, SOUND_RIDDLE_CANCEL)
 					question.display.vanish()
 				continue
 			question.time_left -= delta
@@ -170,7 +233,10 @@ class Riddle extends Ability:
 			return
 		question.chair = chair
 		_open.erase(question)
+		question.stop_thinking()
 		var target := question.target
+		if is_instance_valid(target):
+			SoundFx.play(target, SOUND_CHAIR_DAMAGE if chair == Chair.DAMAGE else SOUND_CHAIR_NO_HEAL)
 		if Unit.is_valid_target(target):
 			if chair == Chair.DAMAGE:
 				deal_damage(target, question.damage)
@@ -193,9 +259,15 @@ class RiddleQuestion extends RefCounted:
 	## -1 — ещё думает, -2 — отменена (цель умерла), иначе Riddle.Chair.
 	var chair := -1
 	var display: ChairsDisplay = null
+	## Скрип стульев над целью, пока она думает.
+	var think_sound: AudioStreamPlayer3D = null
 
 	func is_open() -> bool:
 		return chair == -1
+
+	func stop_thinking() -> void:
+		SoundFx.fade_out(think_sound, THINK_LOOP_FADE)
+		think_sound = null
 
 	## Ответ цели: Riddle.Chair.DAMAGE или Riddle.Chair.NO_HEAL.
 	func answer(p_chair: int) -> void:
@@ -343,10 +415,12 @@ class UnderTheBunk extends Ability:
 class BunkModifier extends Modifier:
 	var speed_bonus := 0.0
 	var _bunk: Node3D = null
+	var _on_enemy := false
 
 	func _init(p_source: Unit, p_duration: float, on_enemy: bool, p_speed_bonus: float) -> void:
 		super(&"under_the_bunk", p_source, p_duration)
 		speed_bonus = p_speed_bonus
+		_on_enemy = on_enemy
 		with_state(Unit.State.STUNNED)
 		with_state(Unit.State.INVULNERABLE)
 		icon = ICON_UNDER_THE_BUNK
@@ -360,6 +434,9 @@ class BunkModifier extends Modifier:
 	func on_applied(unit: Unit) -> void:
 		super(unit)
 		Authority._set_model_visible(unit, false)
+		SoundFx.play_at(unit, unit.global_position, SOUND_BUNK_DROP)
+		if _on_enemy:
+			SoundFx.play_at(unit, unit.global_position, SOUND_BUNK_LOCK)
 		var parent := unit.get_parent() as Node3D
 		if parent != null:
 			_bunk = Authority._make_bunk()
@@ -378,9 +455,13 @@ class BunkModifier extends Modifier:
 
 	func on_removed(unit: Unit) -> void:
 		super(unit)
+		if is_instance_valid(unit) and unit.is_inside_tree():
+			SoundFx.play_at(unit, _bunk.global_position if is_instance_valid(_bunk) else unit.global_position,
+				SOUND_BUNK_EXIT)
 		if is_instance_valid(unit):
 			Authority._set_model_visible(unit, true)
 			if speed_bonus > 0.0 and not unit.is_dead:
+				SoundFx.play(unit, SOUND_BUNK_ESCAPE)
 				Modifier.new(&"bunk_escape", source, 2.5).named("Выбежал из-под шконки") \
 					.with_percent(Unit.Stat.MOVE_SPEED, speed_bonus).apply_to(unit)
 		if is_instance_valid(_bunk):
@@ -639,6 +720,8 @@ class Chifir extends Ability:
 		var reduction := get_value("damage_reduction") / 100.0
 		var heal := get_value("heal")
 		var kettle_at := (owner.global_position + unit.global_position) * 0.5
+		SoundFx.play_at(owner, kettle_at, SOUND_CHIFIR_CAST)
+		SoundFx.play_at(owner, kettle_at, SOUND_CHIFIR_BREW)
 		for drinker: Unit in [owner, unit]:
 			ChifirModifier.new(owner, duration, reduction, heal * TICK / duration, TICK).apply_to(drinker)
 			CombatFx.cast_burst(drinker, Color(1.0, 0.72, 0.3))
@@ -649,6 +732,7 @@ class Chifir extends Ability:
 			kettle.global_position = kettle_at
 			var tween := kettle.create_tween()
 			tween.tween_interval(duration)
+			tween.tween_callback(func() -> void: SoundFx.play_at(kettle, kettle_at, SOUND_CHIFIR_END))
 			tween.tween_property(kettle, "scale", Vector3.ONE * 0.01, 0.25)
 			tween.tween_callback(kettle.queue_free)
 
@@ -716,6 +800,9 @@ class Humiliate extends Ability:
 	var _duration := 0.0
 	var _transfer := 0.0
 	var _pull_lock: Modifier = null
+	var _pull_sound: AudioStreamPlayer3D = null
+	## Где цепь держала цель в последний раз (там звучит обрыв).
+	var _grab_point := Vector3.ZERO
 
 	func _init() -> void:
 		id = &"humiliate"
@@ -763,14 +850,17 @@ class Humiliate extends Ability:
 		_chain.from_hero = owner as Authority
 		_chain.to_unit = unit
 		owner.get_parent().add_child(_chain)
+		_grab_point = unit.global_position
+		SoundFx.play(owner, SOUND_CHAIN_THROW)
 
 	func _on_tick(delta: float) -> void:
 		if _phase == 0:
 			return
 		if owner.is_dead or not Unit.is_valid_target(_victim) \
 				or owner.flat_distance_to(_victim.global_position) > BREAK_DISTANCE:
-			_stop()
+			break_chain()
 			return
+		_grab_point = _victim.global_position
 		var anchor := (owner as Authority).get_chain_anchor()
 		var to_victim := _victim.global_position + Vector3(0, 1.1, 0) - anchor
 		if _phase == 1:
@@ -780,6 +870,8 @@ class Humiliate extends Ability:
 			if _chain.reach >= 1.0:
 				_phase = 2
 				_chain.wrapped = true
+				SoundFx.play(_victim, SOUND_CHAIN_WRAP)
+				_pull_sound = SoundFx.play_loop(owner, SOUND_PULL_LOOP)
 				CombatFx.impact(_victim.get_parent() as Node3D, _victim.global_position + Vector3(0, 1.1, 0),
 					Color(0.9, 0.2, 0.15), 0.25)
 			return
@@ -801,19 +893,31 @@ class Humiliate extends Ability:
 		_stop()
 		if not Unit.is_valid_target(victim):
 			return
+		SoundFx.play_at(owner, victim.global_position, SOUND_SLAM)
 		victim.purge(true, false)
 		deal_damage(victim, _damage)
 		if victim.is_dead:
 			return
 		HumiliateModifier.new(owner, _duration, _damage, _transfer, {}).apply_to(victim)
+		SoundFx.play(victim, SOUND_HUMILIATED)
 		CombatFx.impact(victim.get_parent() as Node3D, victim.global_position + Vector3(0, 1.2, 0),
 			Color(0.95, 0.2, 0.15), 0.45)
 		(owner as Authority)._on_attack_started_anim(victim)
 		owner.order_attack(victim)
 
+	## Цепь оборвалась: цель убежала, умерла или Authority погиб до удара.
+	func break_chain() -> void:
+		if _phase == 0:
+			return
+		if owner.is_inside_tree():
+			SoundFx.play_at(owner, _grab_point, SOUND_CHAIN_BREAK)
+		_stop()
+
 	func _stop() -> void:
 		_phase = 0
 		_victim = null
+		SoundFx.fade_out(_pull_sound, PULL_LOOP_FADE)
+		_pull_sound = null
 		if owner is Authority:
 			(owner as Authority)._pulling = false
 		if _pull_lock != null:
@@ -855,6 +959,7 @@ class HumiliateModifier extends Modifier:
 		var attacker: Unit = source if source != null and is_instance_valid(source) else null
 		HumiliateModifier.new(attacker, maxf(remaining, 0.5), damage, transfer, helpers).apply_to(ally)
 		ally.take_damage(damage * transfer, attacker, Unit.DamageType.MAGICAL)
+		SoundFx.play(ally, SOUND_SHAME_SPREAD)
 		if ally.get_parent() is Node3D:
 			CombatFx.impact(ally.get_parent() as Node3D, ally.global_position + Vector3(0, 1.2, 0),
 				Color(0.95, 0.2, 0.15), 0.35)
@@ -1031,6 +1136,24 @@ func _animate(delta: float) -> void:
 		_play_locomotion()
 	_update_blink(delta)
 	_update_chain()
+	_update_steps()
+
+
+## Шаги: звук, когда клип walk проходит касание земли ногой.
+func _update_steps() -> void:
+	if _animation.current_animation != &"walk":
+		_walk_position = -1.0
+		return
+	var now := _animation.current_animation_position
+	var before := _walk_position
+	_walk_position = now
+	if before < 0.0:
+		return
+	for time in STEP_TIMES:
+		# Клип зациклен: после конца позиция начинается заново.
+		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
+		if crossed:
+			SoundFx.play_near(self, SOUND_STEP, STEP_VOLUME_DB)
 
 
 func _play_locomotion() -> void:
@@ -1066,6 +1189,10 @@ func _update_blink(delta: float) -> void:
 
 func _on_death(killer: Unit) -> void:
 	super(killer)
+	SoundFx.play_at(self, global_position, SOUND_DEATH)
+	# Способности мёртвого не тикают — цепь обрываем сразу.
+	if humiliate != null:
+		humiliate.break_chain()
 	_pulling = false
 	if _animation != null:
 		_visual.show()

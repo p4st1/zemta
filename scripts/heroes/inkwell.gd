@@ -10,6 +10,9 @@ extends Hero
 ##
 ## Щупальца — ресурс: их 8. Отрезанное (E) или сломанное врагом (Q) отрастает за
 ## REGROW_TIME сек; за каждое недостающее Inkwell ходит медленнее.
+##
+## Звуки — assets/heroes/inkwell/sounds (SoundFx, порядок — в README пака): шлепки щупалец
+## в такт ползанию, плевок из сифона, всплеск в точке попадания; петли — на своих проигрывателях.
 
 const TENTACLE_COUNT := 8
 ## За сколько секунд отрастает одно щупальце.
@@ -35,6 +38,38 @@ const ICON_GRAB := preload("res://assets/heroes/inkwell/tentacle_grab.png")
 const ICON_INK_CLOUD := preload("res://assets/heroes/inkwell/ink_cloud.png")
 const ICON_CUT := preload("res://assets/heroes/inkwell/cut_tentacle.png")
 const ICON_WRAP := preload("res://assets/heroes/inkwell/wrap_ally.png")
+
+const SOUNDS := "res://assets/heroes/inkwell/sounds/"
+const SOUND_DEATH := preload(SOUNDS + "death.wav")
+const SOUND_LASH := preload(SOUNDS + "q_lash.wav")
+const SOUND_GRAB := preload(SOUNDS + "q_grab.wav")
+const SOUND_PULL_LOOP := preload(SOUNDS + "q_pull_loop.wav")
+const SOUND_TENTACLE_BREAK := preload(SOUNDS + "q_break.wav")
+const SOUND_TENTACLE_RELEASE := preload(SOUNDS + "q_release.wav")
+const SOUND_CLOUD_THROW := preload(SOUNDS + "w_throw.wav")
+const SOUND_CLOUD_LAND := preload(SOUNDS + "w_land.wav")
+const SOUND_CLOUD_LOOP := preload(SOUNDS + "w_cloud_loop.wav")
+const SOUND_CLOUD_MISS := preload(SOUNDS + "w_miss.wav")
+const SOUND_CUT := preload(SOUNDS + "e_cut.wav")
+const SOUND_CUT_HEAL := preload(SOUNDS + "e_heal.wav")
+const SOUND_REGROW := preload(SOUNDS + "e_regrow.wav")
+const SOUND_WRAP := preload(SOUNDS + "r_wrap.wav")
+const SOUND_WRAP_LOOP := preload(SOUNDS + "r_wrap_loop.wav")
+const SOUND_UNWRAP := preload(SOUNDS + "r_unwrap.wav")
+static var SOUND_CRAWL := SoundFx.variants([preload(SOUNDS + "crawl_1.wav"),
+	preload(SOUNDS + "crawl_2.wav"), preload(SOUNDS + "crawl_3.wav"), preload(SOUNDS + "crawl_4.wav")])
+static var SOUND_SPIT := SoundFx.variants([preload(SOUNDS + "attack_spit_1.wav"),
+	preload(SOUNDS + "attack_spit_2.wav"), preload(SOUNDS + "attack_spit_3.wav")])
+static var SOUND_SPLAT := SoundFx.variants([preload(SOUNDS + "attack_splat_1.wav"),
+	preload(SOUNDS + "attack_splat_2.wav"), preload(SOUNDS + "attack_splat_3.wav")])
+static var SOUND_STRUCK := SoundFx.variants([preload(SOUNDS + "q_struck_1.wav"),
+	preload(SOUNDS + "q_struck_2.wav")])
+static var SOUND_ABSORB := SoundFx.variants([preload(SOUNDS + "r_absorb_1.wav"),
+	preload(SOUNDS + "r_absorb_2.wav"), preload(SOUNDS + "r_absorb_3.wav")])
+## Шлепки щупалец — тихо и «из-под ног» (SoundFx.play_near).
+const CRAWL_VOLUME_DB := -4.0
+## Щупальце долетает до врага — тогда звучит захват.
+const GRAB_DELAY := 0.15
 
 ## Центр мантии (головы-тела) и её радиусы.
 const MANTLE_CENTER := Vector3(0.0, 1.18, 0.06)
@@ -115,8 +150,17 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	attack_started.connect(_on_attack_started_anim)
+	attack_landed.connect(func(target: Unit, _damage: float) -> void:
+		if is_instance_valid(target):
+			SoundFx.play_at(self, target.global_position, SOUND_SPLAT))
 	ability_cast.connect(_on_ability_cast_anim)
 	respawned.connect(_on_respawned_tentacles)
+
+
+## Плевок звучит в момент выстрела из сифона.
+func _release_attack(target: Unit) -> void:
+	SoundFx.play(self, SOUND_SPIT)
+	super(target)
 
 
 func _process(delta: float) -> void:
@@ -133,11 +177,13 @@ func _physics_process(delta: float) -> void:
 		_regrow.pop_front()
 		tentacles_left = mini(tentacles_left + 1, TENTACLE_COUNT)
 		_refresh_tentacles()
+		SoundFx.play(self, SOUND_REGROW)
 		var tip := get_tentacle_tip(get_back_tentacle(true))
 		CombatFx.impact(get_parent() as Node3D, tip, SPOT_COLOR, 0.16)
 
 
 func _on_death(killer: Unit) -> void:
+	SoundFx.play_at(self, global_position, SOUND_DEATH)
 	if grab != null:
 		grab.finish(false)
 	if wrap != null:
@@ -216,6 +262,7 @@ class TentacleGrab extends Ability:
 	var _line: TentacleLine = null
 	var _index := -1
 	var _damage_timer := 0.0
+	var _pull_sound: AudioStreamPlayer3D = null
 
 	func _init() -> void:
 		id = &"tentacle_grab"
@@ -249,6 +296,7 @@ class TentacleGrab extends Ability:
 
 	func _on_cast(unit: Unit, _point: Vector3) -> void:
 		var ink := owner as Inkwell
+		SoundFx.play(owner, SOUND_LASH)
 		_grip = Modifier.new(&"tentacle_grip", owner, get_value("duration")) \
 			.named("Объятия щупалец: не может двигаться").as_debuff(Color(0.6, 0.35, 0.75)) \
 			.with_state(Unit.State.ROOTED)
@@ -264,6 +312,13 @@ class TentacleGrab extends Ability:
 		owner.get_parent().add_child(link)
 		_place_link()
 		link.died.connect(func(_dead: Unit, _killer: Unit) -> void: finish(true))
+		link.hit.connect(func() -> void:
+			if is_instance_valid(link):
+				SoundFx.play_at(link, link.global_position, Inkwell.SOUND_STRUCK))
+		_pull_sound = SoundFx.play_loop(unit, SOUND_PULL_LOOP)
+		owner.get_tree().create_timer(GRAB_DELAY).timeout.connect(func() -> void:
+			if is_instance_valid(unit) and unit.is_inside_tree():
+				SoundFx.play(unit, SOUND_GRAB))
 		_line = TentacleLine.new()
 		_line.setup(ink, _index, link, unit)
 		owner.get_parent().add_child(_line)
@@ -301,6 +356,11 @@ class TentacleGrab extends Ability:
 			return
 		var old_link := link
 		link = null
+		SoundFx.fade_out(_pull_sound, 0.1)
+		_pull_sound = null
+		if is_instance_valid(old_link) and old_link.is_inside_tree():
+			SoundFx.play_at(old_link, old_link.global_position,
+				SOUND_TENTACLE_BREAK if broken else SOUND_TENTACLE_RELEASE)
 		if _grip != null and is_instance_valid(target) and target.modifiers.has(_grip):
 			target.remove_modifier(_grip)
 		_grip = null
@@ -546,6 +606,7 @@ class InkCloud extends Ability:
 		cloud.from = (owner as Inkwell).get_siphon_position()
 		cloud.point = point
 		owner.get_parent().add_child(cloud)
+		SoundFx.play(owner, SOUND_CLOUD_THROW)
 
 
 ## Само облако: сначала летит сгусток, потом клубы чернил висят и тают.
@@ -576,6 +637,9 @@ class InkCloudArea extends Node3D:
 	var _tick := 0.0
 	var _landed := false
 	var _fading := 0.0
+	var _sound: AudioStreamPlayer3D = null
+	## Чьи промахи уже слушаем (звук промаха в облаке).
+	var _listening := {}
 
 	func _ready() -> void:
 		add_to_group("ink_clouds")
@@ -623,6 +687,8 @@ class InkCloudArea extends Node3D:
 			_blind_enemies()
 		if _life <= 0.0:
 			_fading = FADE_TIME
+			SoundFx.fade_out(_sound, FADE_TIME)
+			_sound = null
 
 	## Облако ещё действует (или летит сгусток) — от него стоит уйти.
 	func is_active() -> bool:
@@ -666,6 +732,8 @@ class InkCloudArea extends Node3D:
 			_puffs.append(puff)
 			_puff_seeds.append(seed)
 		CombatFx.impact(get_parent() as Node3D, point + Vector3(0, 0.4, 0), Inkwell.SPIT_COLOR, 0.35)
+		SoundFx.play_at(self, point, SOUND_CLOUD_LAND)
+		_sound = SoundFx.play_loop(_cloud, SOUND_CLOUD_LOOP)
 
 	func _blind_enemies() -> void:
 		if caster == null or not is_instance_valid(caster):
@@ -683,6 +751,14 @@ class InkCloudArea extends Node3D:
 				.with_percent(Unit.Stat.MOVE_SPEED, -slow)
 			blind.icon = Inkwell.ICON_INK_CLOUD
 			blind.apply_to(unit)
+			if not _listening.has(unit):
+				_listening[unit] = true
+				unit.attack_missed.connect(_on_blinded_miss.bind(unit))
+
+	## Промах ослеплённого врага — глухой «пф» у него.
+	func _on_blinded_miss(_target: Unit, unit: Unit) -> void:
+		if is_instance_valid(unit) and Modifier.find_on(unit, &"ink_blind") != null:
+			SoundFx.play(unit, SOUND_CLOUD_MISS)
 
 
 # =====================================================================================
@@ -699,6 +775,7 @@ class WrapAlly extends Ability:
 	var ally: Hero = null
 	var _ally_mod: Modifier = null
 	var _self_mod: Modifier = null
+	var _sound: AudioStreamPlayer3D = null
 
 	func _init() -> void:
 		id = &"wrap_ally"
@@ -752,6 +829,15 @@ class WrapAlly extends Ability:
 			cut.cooldown_left *= get_e_cooldown_factor()
 		_attach()
 		CombatFx.impact(owner.get_parent() as Node3D, ally.global_position + Vector3(0, 1.0, 0), icon_color, 0.3)
+		SoundFx.play(ally, SOUND_WRAP)
+		_sound = SoundFx.play_loop(ally, SOUND_WRAP_LOOP)
+		if not ally.damage_redirected.is_connected(_on_damage_redirected):
+			ally.damage_redirected.connect(_on_damage_redirected)
+
+	## Урон по союзнику ушёл в Inkwell — мягкий толчок у союзника.
+	func _on_damage_redirected(unit: Unit, amount: float, redirect_to: Unit) -> void:
+		if redirect_to == owner and amount > 0.0:
+			SoundFx.play(unit, Inkwell.SOUND_ABSORB)
 
 	func _on_tick(_delta: float) -> void:
 		if ally == null:
@@ -771,6 +857,12 @@ class WrapAlly extends Ability:
 			return
 		var old_ally := ally
 		ally = null
+		SoundFx.fade_out(_sound, 0.2)
+		_sound = null
+		if is_instance_valid(old_ally):
+			if old_ally.damage_redirected.is_connected(_on_damage_redirected):
+				old_ally.damage_redirected.disconnect(_on_damage_redirected)
+			SoundFx.play(old_ally, SOUND_UNWRAP)
 		if is_instance_valid(old_ally) and old_ally.modifiers.has(_ally_mod):
 			old_ally.remove_modifier(_ally_mod)
 		if owner.modifiers.has(_self_mod):
@@ -839,6 +931,8 @@ class CutTentacle extends Ability:
 		if not ink.lose_tentacle():
 			return
 		owner.heal(get_value("heal"), owner)
+		SoundFx.play(owner, SOUND_CUT)
+		SoundFx.play(owner, SOUND_CUT_HEAL)
 		var parent := owner.get_parent() as Node3D
 		Inkwell.drop_severed(parent, at, yaw)
 		CombatFx.impact(parent, at + Vector3(0, 0.4, 0), Color(0.45, 1.0, 0.55), 0.28)
@@ -1193,7 +1287,11 @@ func _animate(delta: float) -> void:
 	if moving:
 		# Ползёт: щупальца гребут волной, мантия покачивается вперёд-назад.
 		var pace := clampf(visual_speed / 2.9, 0.6, 1.6)
+		var stroke_before := floori(_walk_phase / PI)
 		_walk_phase += delta * 6.5 * pace
+		# Шлепок — на каждом нижнем положении мантии (|sin| проходит ноль), ~0,48 с.
+		if floori(_walk_phase / PI) != stroke_before:
+			SoundFx.play_near(self, SOUND_CRAWL, CRAWL_VOLUME_DB)
 		bob = absf(sin(_walk_phase)) * 0.07
 		lean = -0.16 + sin(_walk_phase * 2.0) * 0.04
 		sway = sin(_walk_phase) * 0.06

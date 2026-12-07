@@ -7,6 +7,9 @@ extends Hero
 ##   E  Игла            — (пассивная) шанс усиленного удара кинжалом (крит)
 ##   R  Тысяча лиц      — метка на несколько секунд; если за это время добить
 ##                        вражеского героя — его Q/W/E на время заменяют её собственные
+##
+## Звуки — assets/heroes/arya/sounds (SoundFx, порядок — в README пака): шаги в такт бегу,
+## свист кинжала летит вместе с ним, звон — в точке попадания; у крита — свой призвук.
 
 const SKIN_COLOR := Color(0.84, 0.64, 0.52)
 const HAIR_COLOR := Color(0.20, 0.14, 0.10)
@@ -24,6 +27,34 @@ const ICON_SUMMON_WOLFHOUND := preload("res://assets/heroes/arya/summon_wolfhoun
 const ICON_WATER_DANCE := preload("res://assets/heroes/arya/water_dance.png")
 const ICON_NEEDLE := preload("res://assets/heroes/arya/needle.png")
 const ICON_THOUSAND_FACES := preload("res://assets/heroes/arya/thousand_faces.png")
+
+const SOUNDS := "res://assets/heroes/arya/sounds/"
+const SOUND_DEATH := preload(SOUNDS + "death.wav")
+const SOUND_NEEDLE_THROW := preload(SOUNDS + "e_needle_throw.wav")
+const SOUND_NEEDLE_HIT := preload(SOUNDS + "e_needle_hit.wav")
+const SOUND_SUMMON := preload(SOUNDS + "q_summon.wav")
+const SOUND_WOLF_DEATH := preload(SOUNDS + "q_wolf_death.wav")
+const SOUND_WOLF_LEAVE := preload(SOUNDS + "q_wolf_leave.wav")
+const SOUND_R_CAST := preload(SOUNDS + "r_cast.wav")
+const SOUND_MARK_LOOP := preload(SOUNDS + "r_mark_loop.wav")
+const SOUND_MARK_EXPIRE := preload(SOUNDS + "r_mark_expire.wav")
+const SOUND_STEAL := preload(SOUNDS + "r_steal.wav")
+const SOUND_RESTORE := preload(SOUNDS + "r_restore.wav")
+static var SOUND_STEP := SoundFx.variants([preload(SOUNDS + "walk_step_1.wav"),
+	preload(SOUNDS + "walk_step_2.wav"), preload(SOUNDS + "walk_step_3.wav"),
+	preload(SOUNDS + "walk_step_4.wav")])
+static var SOUND_THROW := SoundFx.variants([preload(SOUNDS + "attack_throw_1.wav"),
+	preload(SOUNDS + "attack_throw_2.wav"), preload(SOUNDS + "attack_throw_3.wav")])
+static var SOUND_HIT := SoundFx.variants([preload(SOUNDS + "attack_hit_1.wav"),
+	preload(SOUNDS + "attack_hit_2.wav"), preload(SOUNDS + "attack_hit_3.wav")])
+static var SOUND_WOLF_HEAL := SoundFx.variants([preload(SOUNDS + "q_wolf_heal_1.wav"),
+	preload(SOUNDS + "q_wolf_heal_2.wav"), preload(SOUNDS + "q_wolf_heal_3.wav")])
+## Касание земли в клипе run (сек): правая и левая нога в самой нижней точке.
+const STEP_TIMES: Array[float] = [0.01, 0.31]
+## Шаги — тихо и «из-под ног» (SoundFx.play_near).
+const STEP_VOLUME_DB := -4.0
+## За сколько гаснет петля метки, когда маску сняли.
+const MARK_LOOP_FADE := 0.2
 
 var needle: Needle = null
 var faces: ThousandFaces = null
@@ -123,7 +154,7 @@ func is_disguised() -> bool:
 
 ## Q/W/E жертвы (того же уровня) заменяют свои на duration секунд.
 func steal_abilities(victim: Hero, duration: float) -> void:
-	restore_abilities()
+	restore_abilities(false)
 	for i in STOLEN_SLOTS:
 		var source := victim.get_ability(i)
 		if source == null:
@@ -146,7 +177,9 @@ func steal_abilities(victim: Hero, duration: float) -> void:
 
 
 ## Вернуть свои Q/W/E.
-func restore_abilities() -> void:
+func restore_abilities(with_sound := true) -> void:
+	if with_sound and not is_dead and _own_abilities.any(func(own: Ability) -> bool: return own != null):
+		SoundFx.play(self, SOUND_RESTORE)
 	for i in STOLEN_SLOTS:
 		if _own_abilities[i] == null:
 			continue
@@ -193,13 +226,27 @@ func _release_attack(target: Unit) -> void:
 	var damage := _compute_attack_damage(target)
 	var crit := _consume_crit()
 	var projectile := Projectile.launch(self, target, projectile_speed, 0.0, DamageType.PHYSICAL,
-		func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage, crit),
+		func(hit: Unit, _projectile: Projectile) -> void:
+			_play_hit_sound(hit, crit)
+			_land_attack(hit, damage, crit),
 		CRIT_COLOR if crit else DAGGER_COLOR, 0.12)
 	_dress_dagger(projectile, crit)
+	# Свист летит вместе с кинжалом.
+	SoundFx.play_following(projectile, SOUND_THROW)
+	if crit:
+		SoundFx.play_following(projectile, SOUND_NEEDLE_THROW)
 	# Снаряд и кинжал в руке меняются местами в один игровой кадр.
 	if _animation != null and _animation.current_animation == &"attack_throw":
 		_throw_released = true
 		_hand_dagger.hide()
+
+
+func _play_hit_sound(hit: Unit, crit: bool) -> void:
+	if hit == null or not is_instance_valid(hit):
+		return
+	SoundFx.play_at(hit, hit.global_position, SOUND_HIT)
+	if crit:
+		SoundFx.play_at(hit, hit.global_position, SOUND_NEEDLE_HIT)
 
 
 ## Шарик-снаряд превращаем в кувыркающийся кинжал (усиленный — крупный и красный).
@@ -249,6 +296,7 @@ class SummonWolfhound extends Ability:
 			+ "у него {health} здоровья — враги могут его убить. Новый призыв заменяет старого волка."
 
 	func _on_cast(_unit: Unit, _point: Vector3) -> void:
+		SoundFx.play(owner, SOUND_SUMMON)
 		if wolf != null and is_instance_valid(wolf) and not wolf.is_dead:
 			wolf.expire()
 		wolf = Wolfhound.new()
@@ -279,6 +327,7 @@ class Wolfhound extends Actor:
 	var _legs: Array[Node3D] = []
 	var _tail: Node3D = null
 	var _walk_phase := 0.0
+	var _expired := false
 
 	func _init() -> void:
 		unit_name = "Волкодав"
@@ -312,6 +361,7 @@ class Wolfhound extends Actor:
 
 	## Срок вышел — уходит без награды врагам.
 	func expire() -> void:
+		_expired = true
 		bounty_gold_min = 0
 		bounty_gold_max = 0
 		bounty_xp = 0
@@ -366,9 +416,11 @@ class Wolfhound extends Actor:
 		if master.health < master.get_max_health():
 			master.heal(heal_per_second * HEAL_INTERVAL, self)
 			_heal_flash()
+			SoundFx.play(self, Arya.SOUND_WOLF_HEAL)
 
 	func _on_death(killer: Unit) -> void:
 		super(killer)
+		SoundFx.play_at(self, global_position, SOUND_WOLF_LEAVE if _expired else SOUND_WOLF_DEATH)
 		remove_from_group("units")
 		var tween := create_tween()
 		tween.tween_property(_visual, "rotation:z", PI * 0.5, 0.35)
@@ -517,6 +569,7 @@ class Needle extends Ability:
 class ThousandFaces extends Ability:
 	var _mark: Modifier = null
 	var _watched: Array[Hero] = []
+	var _mark_loop: AudioStreamPlayer3D = null
 
 	func _init() -> void:
 		id = &"thousand_faces"
@@ -548,11 +601,22 @@ class ThousandFaces extends Ability:
 		_mark.apply_to(owner)
 		_watch_enemy_heroes()
 		(owner as Arya)._show_mask(true)
+		SoundFx.play(owner, SOUND_R_CAST)
+		stop_mark_loop()
+		_mark_loop = SoundFx.play_loop(owner, SOUND_MARK_LOOP)
 
 	func _on_tick(_delta: float) -> void:
 		if not _watched.is_empty() and not is_marked():
+			# Метка истекла без добивания.
 			_stop_watching()
 			(owner as Arya)._show_mask(false)
+			if _mark_loop != null and not owner.is_dead:
+				SoundFx.play(owner, SOUND_MARK_EXPIRE)
+			stop_mark_loop()
+
+	func stop_mark_loop() -> void:
+		SoundFx.fade_out(_mark_loop, MARK_LOOP_FADE)
+		_mark_loop = null
 
 	func _watch_enemy_heroes() -> void:
 		_stop_watching()
@@ -574,7 +638,9 @@ class ThousandFaces extends Ability:
 		owner.remove_modifier(_mark)
 		_stop_watching()
 		(owner as Arya)._show_mask(false)
+		stop_mark_loop()
 		(owner as Arya).steal_abilities(victim as Hero, get_value("steal_duration"))
+		SoundFx.play(owner, SOUND_STEAL)
 
 
 # =====================================================================================
@@ -594,6 +660,8 @@ var _animation: AnimationPlayer = null
 var _hand_dagger: Node3D = null
 var _cloak_base_color: Color = CLOAK_COLOR
 var _throw_released := false
+## Позиция клипа run в прошлом кадре (-1 — клип не играл): для шагов.
+var _run_position := -1.0
 
 
 ## Для чужого «Под камнем»: прячется под камень.
@@ -740,10 +808,28 @@ func _animate(delta: float) -> void:
 		_:
 			_play_locomotion()
 
+	_update_steps()
 	if _mask.visible:
 		_mask.rotation.y += delta * 2.0
 	if _face_ring.visible:
 		_face_ring.rotation.y += delta * 1.5
+
+
+## Шаги: звук, когда клип run проходит касание земли ногой.
+func _update_steps() -> void:
+	if _animation.current_animation != &"run":
+		_run_position = -1.0
+		return
+	var now := _animation.current_animation_position
+	var before := _run_position
+	_run_position = now
+	if before < 0.0:
+		return
+	for time in STEP_TIMES:
+		# Клип зациклен: после конца позиция начинается заново.
+		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
+		if crossed:
+			SoundFx.play_near(self, SOUND_STEP, STEP_VOLUME_DB)
 
 
 func _play_locomotion() -> void:
@@ -765,6 +851,9 @@ func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -
 
 func _on_death(killer: Unit) -> void:
 	super(killer)
+	SoundFx.play_at(self, global_position, SOUND_DEATH)
+	if faces != null:
+		faces.stop_mark_loop()
 	if _animation != null:
 		_visual.show()
 		_show_mask(false)
