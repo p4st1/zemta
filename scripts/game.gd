@@ -36,6 +36,8 @@ const TEAM_SPAWN_SPREAD := 1.6
 const PREGAME_TIME := 30.0
 ## Рог начала матча (в 0:00, как в Dota).
 const MATCH_START_SOUND := preload("res://assets/sounds/match/match-start-warhorn-long.wav")
+const MATCH_INTRO_SOUND := preload("res://assets/sounds/match/match-intro-ambience.wav")
+const MATCH_INTRO_FADE := 0.8
 const PLAYER_DEATH_SOUND := preload("res://assets/sounds/match/player-death-choir.wav")
 
 var map: MapBuilder = null
@@ -74,6 +76,7 @@ var match_overlay: MatchOverlay = null
 var screen_fx: ScreenFx = null
 
 var _args := {}
+var _match_intro_player: AudioStreamPlayer = null
 
 
 func _enter_tree() -> void:
@@ -156,6 +159,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_match_started() -> void:
+	# При старте посреди отсчёта окружение ещё может звучать.
+	var intro := _match_intro_player
+	_match_intro_player = null
+	if is_instance_valid(intro):
+		var fade := intro.create_tween()
+		fade.tween_property(intro, "volume_db", -60.0, MATCH_INTRO_FADE)
+		fade.tween_callback(intro.queue_free)
 	_play_match_sound(&"MatchStartHorn", MATCH_START_SOUND, -3.0)
 	match_started.emit()
 
@@ -164,7 +174,7 @@ func _on_player_hero_died(_hero: Unit, _killer: Unit) -> void:
 	_play_match_sound(&"PlayerDeathChoir", PLAYER_DEATH_SOUND, -3.0)
 
 
-func _play_match_sound(player_name: StringName, stream: AudioStream, volume_db: float) -> void:
+func _play_match_sound(player_name: StringName, stream: AudioStream, volume_db: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
 	player.name = player_name
 	player.stream = stream
@@ -172,6 +182,7 @@ func _play_match_sound(player_name: StringName, stream: AudioStream, volume_db: 
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
+	return player
 
 
 ## 754.2 → «12:34», -12 → «-0:12».
@@ -192,6 +203,8 @@ func _on_navigation_baked() -> void:
 	creep_spawner.setup(units_root)
 	_spawn_heroes()
 	screen_fx.start(player_hero, _args.has("screenshot"))
+	if match_time < 0.0 and not _args.has("screenshot"):
+		_match_intro_player = _play_match_sound(&"MatchIntroAmbience", MATCH_INTRO_SOUND, -3.0)
 	map_ready.emit()
 	if _args.has("screenshot"):
 		_take_screenshot_and_quit(_args["screenshot"])

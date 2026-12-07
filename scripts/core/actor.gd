@@ -502,12 +502,28 @@ func _move_body() -> void:
 ## столкновениями: в других юнитов не входим, а скользим вдоль них.
 func _step_by(velocity: Vector3) -> void:
 	var from := global_position
-	var target := _resolve_move(from, _flat(velocity) * _delta)
+	var motion := _flat(velocity) * _delta
+	var resolved := _resolve_move(from, motion)
 	# Не выходим за пределы проходимой области.
-	var map := get_world_3d().navigation_map
-	target = NavigationServer3D.map_get_closest_point(map, target)
-	target.y = 0.0
+	var target := _on_navmesh(resolved)
+	var wanted := _flat(resolved - from).length()
+	if wanted > 0.0001 and _flat(target - from).length() < wanted * 0.3:
+		# Упёрлись в край проходимой земли (угол камня, кромка леса) — скользим вдоль
+		# края, а не стоим.
+		for angle: float in [0.5, -0.5, 1.0, -1.0, 1.4, -1.4]:
+			var turned := motion.rotated(Vector3.UP, angle) * cos(angle)
+			var slide := _on_navmesh(_resolve_move(from, turned))
+			if _flat(slide - from).length() >= turned.length() * 0.5:
+				target = slide
+				break
 	global_position = target
+
+
+## Ближайшая к point точка проходимой земли (на высоте юнитов).
+func _on_navmesh(point: Vector3) -> Vector3:
+	var closest := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, point)
+	closest.y = 0.0
+	return closest
 
 
 # --- Столкновения юнитов ---------------------------------------------------------------
@@ -610,6 +626,12 @@ const STEER_STEPS := 12
 const STEER_MARGIN := 0.2
 ## Свернув в одну сторону, какое-то время предпочитаем её — без метаний влево-вправо.
 const STEER_SIDE_MEMORY := 0.6
+## Шаг проверки проходимой земли вдоль пути обхода (м).
+## Первая точка проверки — сразу перед юнитом: у самой кромки препятствия шаг в него
+## не пустит навигационная сетка. Допуск — насколько точка может быть вне сетки.
+const WALKABLE_STEP := 0.4
+const WALKABLE_FIRST := 0.15
+const WALKABLE_TOLERANCE := 0.1
 
 var _steer_side := 0
 var _steer_side_left := 0.0
@@ -670,7 +692,7 @@ func _find_open_direction(desired: Vector3, reach: float, obstacles: Array[Actor
 func _try_direction(desired: Vector3, side: int, step: int, reach: float, obstacles: Array[Actor],
 		margin: float) -> Vector3:
 	var candidate := desired.rotated(Vector3.UP, side * step * STEER_ANGLE)
-	if not _path_clear(candidate, reach, obstacles, margin) or not _walkable(candidate * reach):
+	if not _path_clear(candidate, reach, obstacles, margin) or not _walkable(candidate, reach):
 		return Vector3.ZERO
 	_steer_side = side
 	_steer_side_left = STEER_SIDE_MEMORY
@@ -720,12 +742,18 @@ func _path_clear(direction: Vector3, reach: float, obstacles: Array[Actor], marg
 	return true
 
 
-## Не уведёт ли этот шаг с проходимой земли (в лес, в здание).
-func _walkable(offset: Vector3) -> bool:
-	var point := global_position + offset
-	var map := get_world_3d().navigation_map
-	var closest := NavigationServer3D.map_get_closest_point(map, point)
-	return _flat(closest - point).length() < 0.25
+## Не уведёт ли путь на reach вперёд с проходимой земли (в лес, в здание, в камень на
+## линии). Проверяем не только конец: за маленьким препятствием земля снова проходима.
+func _walkable(direction: Vector3, reach: float) -> bool:
+	var distance := minf(WALKABLE_FIRST, reach)
+	while true:
+		var point := global_position + direction * distance
+		if _flat(_on_navmesh(point) - point).length() >= WALKABLE_TOLERANCE:
+			return false
+		if distance >= reach:
+			return true
+		distance = minf(distance + WALKABLE_STEP, reach)
+	return true
 
 
 ## Стоим внахлёст с соседями — потихоньку отходим (сдвигается только сам юнит).

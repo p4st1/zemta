@@ -56,6 +56,18 @@ var _leg_right: Node3D = null
 var _attacking := false
 var _walk_phase := 0.0
 var _idle_phase := 0.0
+## У каждого крипа свой темп шага — пачка не марширует в ногу.
+var _gait_rate := 1.0
+## Насколько крип сейчас «идёт» (0 — стоит, 1 — шагает): плавный переход между позами.
+var _walk_blend := 0.0
+## Насколько упирается в соседа (хочет идти, но стоит).
+var _push_blend := 0.0
+## Крен в повороте и прошлый курс (для скорости поворота).
+var _lean := 0.0
+var _last_yaw := 0.0
+## Стоя крип иногда оглядывается.
+var _look_yaw := 0.0
+var _look_left := 0.0
 var _aggro_left := 0.0
 ## На кого сейчас агро (null — ни на кого).
 var _aggro_target: Hero = null
@@ -98,6 +110,11 @@ func _ready() -> void:
 	super()
 	add_to_group("creeps")
 	_build_visual()
+	_walk_phase = randf() * TAU
+	_idle_phase = randf() * 10.0
+	_gait_rate = randf_range(0.92, 1.08)
+	_look_left = randf_range(0.5, 3.0)
+	_last_yaw = rotation.y
 	attack_started.connect(_on_attack_started)
 	waypoint_index = mini(1, route.size() - 1)
 	_go_to_waypoint()
@@ -400,35 +417,60 @@ func _limb(pivot: Node3D, sides: int, r_top: float, r_bottom: float, length: flo
 
 # --- Анимация ------------------------------------------------------------------------
 
-## Шаг: ноги и руки ходят навстречу, тело подпрыгивает и наклоняется вперёд.
-## Стоя — дыхание и лёгкое покачивание.
+## Шаг: ноги и руки ходят навстречу, тело подпрыгивает, переваливается с ноги на ногу
+## и кренится в повороте. Темп и длина шага — по реальной скорости; у каждого крипа свой
+## темп и своя фаза. Упёрся в соседа — наваливается вперёд, ноги в упоре.
+## Стоя — дыхание, перенос веса, иногда оглядывается. Позы сменяются плавно.
 func _animate(delta: float) -> void:
 	if _body == null or is_dead:
 		return
-	# Шаг — по реальной скорости: упёрся в соседа или ждёт за попутчиком — не шагает на месте.
-	var speed := clampf(visual_speed / MOVE_SPEED, 0.5, 2.0)
-	if is_walking():
-		_walk_phase += delta * 9.0 * speed
-		var swing := sin(_walk_phase)
-		_leg_left.rotation.x = swing * 0.6
-		_leg_right.rotation.x = -swing * 0.6
-		_body.position.y = absf(cos(_walk_phase)) * 0.06
-		_torso.rotation.x = lerpf(_torso.rotation.x, -0.12, delta * 8.0)
-		_torso.rotation.y = swing * 0.08
-		if not _attacking:
-			_arm_left.rotation.x = lerpf(_arm_left.rotation.x, _rest_left() - swing * 0.25, delta * 12.0)
-			_arm_right.rotation.x = lerpf(_arm_right.rotation.x, _rest_right() + swing * 0.45, delta * 12.0)
-	else:
-		_idle_phase += delta
-		var breath := sin(_idle_phase * 2.2)
-		_leg_left.rotation.x = lerpf(_leg_left.rotation.x, 0.0, delta * 10.0)
-		_leg_right.rotation.x = lerpf(_leg_right.rotation.x, 0.0, delta * 10.0)
-		_body.position.y = lerpf(_body.position.y, 0.0, delta * 10.0)
-		_torso.rotation.x = lerpf(_torso.rotation.x, 0.02 * breath, delta * 6.0)
-		_torso.rotation.y = lerpf(_torso.rotation.y, 0.0, delta * 6.0)
-		if not _attacking:
-			_arm_left.rotation.x = lerpf(_arm_left.rotation.x, _rest_left() + breath * 0.03, delta * 8.0)
-			_arm_right.rotation.x = lerpf(_arm_right.rotation.x, _rest_right() - breath * 0.03, delta * 8.0)
+	var walking := is_walking()
+	var pushing := is_moving and not walking
+	_walk_blend = move_toward(_walk_blend, 1.0 if walking else 0.0, delta * 5.0)
+	_push_blend = move_toward(_push_blend, 1.0 if pushing else 0.0, delta * 4.0)
+	var w := _walk_blend
+	var rest := 1.0 - w
+	var speed := clampf(visual_speed / MOVE_SPEED, 0.5, 1.6)
+	if walking:
+		_walk_phase += delta * 9.0 * _gait_rate * speed
+	_idle_phase += delta
+	var smooth := 1.0 - exp(-10.0 * delta)
+
+	# Крен в повороте: наклоняется внутрь дуги.
+	var yaw_rate := angle_difference(_last_yaw, rotation.y) / maxf(delta, 0.0001)
+	_last_yaw = rotation.y
+	_lean = lerpf(_lean, clampf(yaw_rate * 0.05, -0.14, 0.14) * w, 1.0 - exp(-6.0 * delta))
+
+	# Стоя иногда смотрит по сторонам.
+	_look_left -= delta
+	if _look_left <= 0.0:
+		_look_left = randf_range(1.5, 4.0)
+		_look_yaw = randf_range(-0.6, 0.6) if randf() < 0.5 else 0.0
+
+	var swing := sin(_walk_phase)
+	var bounce := cos(_walk_phase)
+	var stride := 0.6 * clampf(speed, 0.75, 1.15)
+	var breath := sin(_idle_phase * 2.2)
+	var weight := sin(_idle_phase * 0.6)
+
+	# Ноги: шаг, в упоре — одна впереди, другая отставлена назад.
+	var brace := _push_blend * rest
+	_leg_left.rotation.x = lerpf(_leg_left.rotation.x, swing * stride * w + 0.3 * brace, smooth)
+	_leg_right.rotation.x = lerpf(_leg_right.rotation.x, -swing * stride * w - 0.35 * brace, smooth)
+	_body.position.y = absf(bounce) * 0.06 * w
+	# Переваливается с ноги на ногу на ходу, стоя — медленно переносит вес.
+	_body.rotation.z = bounce * 0.05 * w + weight * 0.02 * rest + _lean
+	_head.rotation.y = lerpf(_head.rotation.y, _look_yaw * rest * (1.0 - brace), delta * 3.0)
+	_head.rotation.x = lerpf(_head.rotation.x, -cos(_walk_phase * 2.0) * 0.05 * w + 0.15 * brace, smooth)
+	if _attacking:
+		return
+	var torso_pitch := -0.12 * w + 0.02 * breath * rest - 0.25 * brace
+	_torso.rotation.x = lerpf(_torso.rotation.x, torso_pitch, delta * 8.0)
+	_torso.rotation.y = lerpf(_torso.rotation.y, swing * 0.1 * w, delta * 8.0)
+	var arm_left := _rest_left() - swing * 0.25 * w + breath * 0.03 * rest
+	var arm_right := _rest_right() + swing * 0.45 * w - breath * 0.03 * rest
+	_arm_left.rotation.x = lerpf(_arm_left.rotation.x, arm_left, delta * 12.0)
+	_arm_right.rotation.x = lerpf(_arm_right.rotation.x, arm_right, delta * 12.0)
 
 
 ## Поза рук в покое: щит и лук держат перед собой, меч — опущен вперёд.
