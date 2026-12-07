@@ -2,11 +2,11 @@ class_name LastHitFeedback
 extends Node3D
 ## Эффекты добивания для героя игрока.
 ##
-##   добил врага (крипа или героя) — звон монет, над целью всплывает «+N» золотом
-##                                   и разлетаются монетки;
+##   добил врага (крипа или героя) — звон монет (случайный из COIN_SOUNDS), над целью
+##                                   всплывает «+N» золотом и разлетаются монетки;
 ##   денай своего крипа            — над крипом всплывает «!» и короткий щелчок.
 ##
-## Звуки синтезируются в коде при старте, отдельных файлов не нужно.
+## Звон монет — файлы в assets/sounds/last_hit/, щелчок деная синтезируется в коде.
 ## Видит и слышит это только сам игрок: эффекты подключаются к одному герою.
 
 const RISE_TIME := 1.4
@@ -26,11 +26,19 @@ const COLOR_DENY := Color(0.95, 0.95, 0.95)
 const COLOR_DENY_OUTLINE := Color(0.05, 0.05, 0.05)
 
 const SAMPLE_RATE := 44100
+## Варианты звона монет: на каждое добивание — случайный, один и тот же два раза подряд не звучит.
+const COIN_SOUNDS: Array[AudioStream] = [
+	preload("res://assets/sounds/last_hit/01-original-extended.wav"),
+	preload("res://assets/sounds/last_hit/02-bright-clatter.wav"),
+	preload("res://assets/sounds/last_hit/03-double-clink.wav"),
+	preload("res://assets/sounds/last_hit/04-soft-jingle.wav"),
+	preload("res://assets/sounds/last_hit/05-heavy-drop.wav"),
+]
 
 var hero: Hero = null
 
 var _font: SystemFont = null
-var _coin_sound: AudioStreamWAV = null
+var _coin_sound: AudioStreamRandomizer = null
 var _deny_sound: AudioStreamWAV = null
 var _audio: AudioStreamPlayer = null
 var _coin_mesh: CylinderMesh = null
@@ -63,7 +71,10 @@ func _ready() -> void:
 	_font.font_names = PackedStringArray(["Optima", "Helvetica Neue", "Arial"])
 	_font.font_weight = 800
 
-	_coin_sound = _make_coin_sound()
+	_coin_sound = AudioStreamRandomizer.new()
+	_coin_sound.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	for stream in COIN_SOUNDS:
+		_coin_sound.add_stream(-1, stream)
 	_deny_sound = _make_deny_sound()
 	_audio = AudioStreamPlayer.new()
 	_audio.max_polyphony = 6
@@ -214,19 +225,6 @@ func _play(stream: AudioStream, pitch: float) -> void:
 	_audio.stream = stream
 	_audio.pitch_scale = pitch
 	_audio.play()
-
-
-## «Дзынь-дзынь»: две металлические ноты (си и ми), вторая звенит дольше.
-static func _make_coin_sound() -> AudioStreamWAV:
-	var length := 0.65
-	var samples := PackedFloat32Array()
-	samples.resize(int(length * SAMPLE_RATE))
-	_add_bell(samples, 0.0, 1975.5, 0.09, 0.55)
-	_add_bell(samples, 0.075, 2637.0, 0.30, 0.8)
-	# Короткий шорох в самом начале — как монета о монету.
-	for i in int(0.012 * SAMPLE_RATE):
-		samples[i] += randf_range(-1.0, 1.0) * 0.25 * (1.0 - i / (0.012 * SAMPLE_RATE))
-	return _to_wav(samples)
 
 
 ## Короткий сухой щелчок для деная.
