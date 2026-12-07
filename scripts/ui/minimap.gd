@@ -2,7 +2,8 @@ class_name Minimap
 extends Control
 ## Миникарта в левом нижнем углу.
 ##
-## Фон (трава, лес, линии, река, базы) рисуется один раз в картинку при старте.
+## Фон (трава, лес, линии, река, базы) рисуется один раз в картинку при старте —
+## в фоновом потоке (это ~0,4 с), пока он не готов, под значками просто трава.
 ## Поверх каждый кадр: здания, крипы, герои (свои — зелёные, враги — красные,
 ## свой герой — с белой обводкой) и рамка того, что сейчас видит камера.
 ##
@@ -35,6 +36,8 @@ var controller: PlayerController = null
 var camera_rig: CameraRig = null
 
 var _texture: ImageTexture = null
+var _background_task := -1
+var _background: Image = null
 var _dragging := false
 var _ping_point := Vector2.ZERO
 var _ping_time := 0.0
@@ -43,7 +46,12 @@ var _ping_color := Color.WHITE
 
 func setup(p_map: MapBuilder, p_camera_rig: CameraRig) -> void:
 	camera_rig = p_camera_rig
-	_texture = ImageTexture.create_from_image(_render_background(p_map))
+	# Деревья копируем здесь: поток не трогает узлы сцены.
+	var trees: Array[Vector3] = []
+	if p_map != null:
+		trees.assign(p_map.tree_positions)
+	_background_task = WorkerThreadPool.add_task(func() -> void:
+		_background = _render_background(trees))
 
 
 func set_player(p_hero: Hero, p_controller: PlayerController) -> void:
@@ -57,6 +65,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _background_task >= 0 and WorkerThreadPool.is_task_completed(_background_task):
+		_finish_background()
 	position = Vector2(MARGIN + FRAME, get_viewport_rect().size.y - MAP_SIZE - MARGIN - FRAME)
 	_ping_time = maxf(0.0, _ping_time - delta)
 	queue_redraw()
@@ -213,7 +223,22 @@ func _draw_camera_view() -> void:
 
 # --- Фон ----------------------------------------------------------------------------------
 
-func _render_background(map: MapBuilder) -> Image:
+func _finish_background() -> void:
+	WorkerThreadPool.wait_for_task_completion(_background_task)
+	_background_task = -1
+	_texture = ImageTexture.create_from_image(_background)
+	_background = null
+	queue_redraw()
+
+
+func _exit_tree() -> void:
+	# Поток не должен пережить миникарту.
+	if _background_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_background_task)
+		_background_task = -1
+
+
+func _render_background(trees: Array[Vector3]) -> Image:
 	var n := IMAGE_RESOLUTION
 	var image := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var half := MapLayout.MAP_HALF
@@ -225,18 +250,17 @@ func _render_background(map: MapBuilder) -> Image:
 			image.set_pixel(x, y, _terrain_color(p, jungle_paths))
 
 	# Деревья — тёмные пятна поверх травы.
-	if map != null:
-		for tree in map.tree_positions:
-			var px := int((tree.x + half) / cell)
-			var py := int((tree.z + half) / cell)
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					var qx := px + dx
-					var qy := py + dy
-					if qx < 0 or qy < 0 or qx >= n or qy >= n:
-						continue
-					var weight := 0.75 if dx == 0 and dy == 0 else 0.35
-					image.set_pixel(qx, qy, image.get_pixel(qx, qy).lerp(COLOR_FOREST, weight))
+	for tree in trees:
+		var px := int((tree.x + half) / cell)
+		var py := int((tree.z + half) / cell)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var qx := px + dx
+				var qy := py + dy
+				if qx < 0 or qy < 0 or qx >= n or qy >= n:
+					continue
+				var weight := 0.75 if dx == 0 and dy == 0 else 0.35
+				image.set_pixel(qx, qy, image.get_pixel(qx, qy).lerp(COLOR_FOREST, weight))
 	return image
 
 
