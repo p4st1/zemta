@@ -1,0 +1,210 @@
+class_name ShopPanel
+extends Control
+## Магазин: кнопка над плашкой золота (правый нижний угол) и окно со списком предметов.
+##
+## Открыть/закрыть — кнопкой или клавишей B, закрыть ещё и Esc. Клик по предмету — купить.
+## Покупать можно у своего фонтана (или пока герой мёртв) — Hero.get_buy_error().
+## Положение плашки золота — HeroHud.GOLD_BOX_SIZE и HeroHud.CORNER_MARGIN.
+
+const BUTTON_HEIGHT := 30.0
+const BUTTON_GAP := 6.0
+const WINDOW_WIDTH := 330.0
+const HEADER_HEIGHT := 58.0
+const ROW_HEIGHT := 56.0
+const ICON_SIZE := 44.0
+const INFO_HEIGHT := 70.0
+
+const COLOR_BACK := Color(0.07, 0.08, 0.10, 0.94)
+const COLOR_EDGE := Color(0.32, 0.30, 0.26)
+const COLOR_TEXT := Color(0.92, 0.90, 0.85)
+const COLOR_DIM := Color(0.60, 0.60, 0.58)
+const COLOR_GOLD := Color(1.0, 0.82, 0.30)
+const COLOR_BAD := Color(0.95, 0.35, 0.30)
+const COLOR_OK := Color(0.45, 0.85, 0.45)
+
+var hero: Hero = null
+var hud: HeroHud = null
+var is_open := false
+
+var _font: Font = null
+var _catalog: Array[Item] = []
+var _button: Control = null
+var _window: Control = null
+var _hovered_row := -1
+var _button_hovered := false
+
+
+func setup(p_hero: Hero, p_hud: HeroHud) -> void:
+	hero = p_hero
+	hud = p_hud
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = ThemeDB.fallback_font
+	_catalog = Item.catalog()
+
+	_button = Control.new()
+	_button.name = "ShopButton"
+	_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_button.draw.connect(_draw_button)
+	_button.gui_input.connect(_on_button_input)
+	_button.mouse_entered.connect(func() -> void: _button_hovered = true)
+	_button.mouse_exited.connect(func() -> void: _button_hovered = false)
+	add_child(_button)
+
+	_window = Control.new()
+	_window.name = "ShopWindow"
+	_window.mouse_filter = Control.MOUSE_FILTER_STOP
+	_window.draw.connect(_draw_window)
+	_window.gui_input.connect(_on_window_input)
+	_window.mouse_exited.connect(func() -> void: _hovered_row = -1)
+	_window.visible = false
+	add_child(_window)
+
+
+func toggle() -> void:
+	set_open(not is_open)
+
+
+func set_open(open: bool) -> void:
+	is_open = open
+	_window.visible = open
+	_hovered_row = -1
+
+
+## Купить предмет по номеру строки (клик); ошибка — сообщением внизу экрана.
+func buy(row: int) -> bool:
+	if hero == null or row < 0 or row >= _catalog.size():
+		return false
+	var item_id := _catalog[row].id
+	var error := hero.get_buy_error(item_id)
+	if not error.is_empty():
+		if hud != null:
+			hud.show_message(error)
+		return false
+	return hero.buy_item(item_id)
+
+
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if hero == null or key == null or not key.pressed or key.echo:
+		return
+	if key.physical_keycode == KEY_B:
+		toggle()
+		get_viewport().set_input_as_handled()
+	elif key.physical_keycode == KEY_ESCAPE and is_open:
+		set_open(false)
+		get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	var screen := get_viewport_rect().size
+	var margin := HeroHud.CORNER_MARGIN
+	var gold_size := HeroHud.GOLD_BOX_SIZE
+	_button.size = Vector2(gold_size.x, BUTTON_HEIGHT)
+	_button.position = Vector2(screen.x - margin - gold_size.x,
+			screen.y - margin - gold_size.y - BUTTON_GAP - BUTTON_HEIGHT)
+	var height := HEADER_HEIGHT + _catalog.size() * ROW_HEIGHT + INFO_HEIGHT
+	_window.size = Vector2(WINDOW_WIDTH, height)
+	_window.position = Vector2(screen.x - margin - WINDOW_WIDTH, _button.position.y - BUTTON_GAP - height)
+	_button.queue_redraw()
+	if is_open:
+		_window.queue_redraw()
+
+
+# --- Кнопка ---------------------------------------------------------------------------
+
+func _on_button_input(event: InputEvent) -> void:
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		toggle()
+		_button.accept_event()
+
+
+func _draw_button() -> void:
+	var rect := Rect2(Vector2.ZERO, _button.size)
+	var back := COLOR_BACK.lerp(COLOR_GOLD, 0.25 if is_open else (0.12 if _button_hovered else 0.0))
+	_button.draw_rect(rect, back)
+	_button.draw_rect(rect, COLOR_GOLD if is_open else COLOR_EDGE, false, 1.0)
+	var in_range := hero != null and (hero.is_dead or hero.is_in_shop_range())
+	# Точка-индикатор: зелёная — у фонтана, можно покупать.
+	_button.draw_circle(Vector2(14.0, rect.size.y * 0.5), 4.0, COLOR_OK if in_range else COLOR_DIM)
+	_text(_button, "Магазин  (B)", Vector2(rect.size.x * 0.5 + 6.0, rect.size.y * 0.5 + 5.0), 14,
+			COLOR_TEXT, true)
+
+
+# --- Окно -------------------------------------------------------------------------------
+
+func _on_window_input(event: InputEvent) -> void:
+	var motion := event as InputEventMouseMotion
+	if motion != null:
+		_hovered_row = _row_at(motion.position)
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		buy(_row_at(click.position))
+	# Окно «съедает» мышь: клик по нему не отправляет героя идти.
+	_window.accept_event()
+
+
+func _row_at(point: Vector2) -> int:
+	var y := point.y - HEADER_HEIGHT
+	if y < 0.0:
+		return -1
+	var row := int(y / ROW_HEIGHT)
+	return row if row < _catalog.size() else -1
+
+
+func _draw_window() -> void:
+	if hero == null:
+		return
+	var size := _window.size
+	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_BACK)
+	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_EDGE, false, 1.0)
+	_text(_window, "Магазин", Vector2(14.0, 26.0), 18, COLOR_GOLD)
+	_text(_window, "B / Esc — закрыть", Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
+	var in_range := hero.is_dead or hero.is_in_shop_range()
+	_text(_window, "У фонтана — можно покупать" if in_range else "Покупать можно только у своего фонтана",
+			Vector2(14.0, 46.0), 12, COLOR_OK if in_range else COLOR_BAD)
+
+	for row in _catalog.size():
+		var item := _catalog[row]
+		var top := HEADER_HEIGHT + row * ROW_HEIGHT
+		var row_rect := Rect2(6.0, top, size.x - 12.0, ROW_HEIGHT - 4.0)
+		if row == _hovered_row:
+			_window.draw_rect(row_rect, Color(1, 1, 1, 0.06))
+		var icon_rect := Rect2(12.0, top + 4.0, ICON_SIZE, ICON_SIZE)
+		item.draw_icon(_window, icon_rect)
+		_window.draw_rect(icon_rect, COLOR_EDGE, false, 1.0)
+		var x := icon_rect.end.x + 12.0
+		_text(_window, item.display_name, Vector2(x, top + 21.0), 15, COLOR_TEXT)
+		var owned := hero.count_item(item.id)
+		if owned > 0:
+			_text(_window, "в сумке: %d" % owned, Vector2(x, top + 40.0), 11, COLOR_DIM)
+		# Цена справа: красная, если не хватает золота.
+		var price_color := COLOR_GOLD if hero.gold >= item.price else COLOR_BAD
+		var price_x := size.x - 18.0
+		_text(_window, str(item.price), Vector2(price_x, top + 31.0), 16, price_color, false, true)
+		var price_width := _font.get_string_size(str(item.price), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		_window.draw_circle(Vector2(price_x - price_width - 10.0, top + 25.0), 6.0, COLOR_GOLD)
+
+	# Описание предмета под курсором.
+	var info_top := HEADER_HEIGHT + _catalog.size() * ROW_HEIGHT
+	_window.draw_line(Vector2(10.0, info_top), Vector2(size.x - 10.0, info_top), COLOR_EDGE, 1.0)
+	var info := "Наведите на предмет, чтобы прочитать о нём. Клик — купить."
+	if _hovered_row >= 0:
+		info = _catalog[_hovered_row].get_description()
+	_window.draw_multiline_string(_font, Vector2(14.0, info_top + 20.0), info, HORIZONTAL_ALIGNMENT_LEFT,
+			size.x - 28.0, 12, 4, COLOR_DIM if _hovered_row < 0 else COLOR_TEXT)
+
+
+func _text(canvas: CanvasItem, text: String, at: Vector2, font_size: int, color: Color,
+		centered := false, right := false) -> void:
+	var width := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var x := at.x
+	if centered:
+		x -= width * 0.5
+	elif right:
+		x -= width
+	canvas.draw_string(_font, Vector2(roundf(x), at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)

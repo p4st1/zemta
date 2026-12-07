@@ -83,6 +83,13 @@ const MAGIC_ABILITIES: Array[StringName] = [&"riddle", &"humiliate", &"tentacle_
 ## «Рок-н-ролл»: врываемся, если враг не дальше этого; убегаем, если здоровья меньше.
 const ROLL_ENGAGE_DISTANCE := 7.0
 const ROLL_ESCAPE_HEALTH := 0.35
+## Сколько расходников держать в сумке (докупаются у фонтана, пока хватает золота).
+const SALVE_STOCK := 2
+const TEA_STOCK := 2
+## Пить, только если враждебный герой не ближе этого (его урон сбивает лечение).
+const DRINK_SAFE_DISTANCE := 8.0
+## Пить, если не хватает хотя бы такой доли того, что восстановит расходник.
+const DRINK_MISSING_SHARE := 0.8
 ## Мана, с которой можно потратить способность на харас на линии.
 const HARASS_MANA := 0.7
 
@@ -130,6 +137,7 @@ func _physics_process(delta: float) -> void:
 
 func _think() -> void:
 	_learn_abilities()
+	_shop()
 	if hero.is_dead:
 		state = State.DEAD
 		_last_move_point = Vector3.INF
@@ -158,6 +166,9 @@ func _think() -> void:
 				_last_move_point = Vector3.INF
 			return
 
+	# Мазь и чай — мгновенно, без отдельного хода.
+	_use_consumables()
+
 	# --- Отступление ---
 	# Под давлением: враг рядом и здоровее нас. В меньшинстве: врагов рядом больше, чем нас.
 	var pressured := enemy != null and hero.flat_distance_to(enemy.global_position) < 9.0 \
@@ -169,10 +180,13 @@ func _think() -> void:
 		retreat_at = RETREAT_HEALTH_OUTNUMBERED
 	elif pressured:
 		retreat_at = RETREAT_HEALTH_PRESSURED
+	# С выпитой мазью/чаем считаем и то, что ещё восстановится: можно не ходить к фонтану.
+	var health_soon := (hero.health + _pending_regen(&"heal_per_tick")) / hero.get_max_health()
+	var mana_soon := (hero.mana + _pending_regen(&"mana_per_tick")) / maxf(hero.get_max_mana(), 1.0)
 	if state == State.RETREAT:
-		if health >= RETURN_HEALTH and _mana_fraction() >= RETURN_MANA:
+		if health_soon >= RETURN_HEALTH and (hero.get_max_mana() <= 0.0 or mana_soon >= RETURN_MANA):
 			state = State.LANE
-	elif health < retreat_at:
+	elif health_soon < retreat_at:
 		state = State.RETREAT
 	if state == State.RETREAT:
 		_retreat(enemy)
@@ -314,6 +328,52 @@ func _can_harass(enemy: Hero) -> bool:
 # =====================================================================================
 # Способности
 # =====================================================================================
+
+# =====================================================================================
+# Предметы: покупка у фонтана и мазь/чай
+# =====================================================================================
+
+## У фонтана (или мёртвым) докупаем мазь и чай до запаса.
+func _shop() -> void:
+	if not hero.is_dead and not hero.is_in_shop_range():
+		return
+	for want: Array in [[&"healing_salve", SALVE_STOCK], [&"mana_tea", TEA_STOCK]]:
+		while hero.count_item(want[0]) < want[1] and hero.get_buy_error(want[0]).is_empty():
+			hero.buy_item(want[0])
+
+
+## Пьём мазь/чай, когда не хватает здоровья/маны, лечение не пропадёт зря, рядом нет
+## врага, чей урон его собьёт, и мы не у фонтана (там лечит фонтан).
+func _use_consumables() -> void:
+	if hero.is_in_shop_range():
+		return
+	if not _enemies_near(hero.global_position, DRINK_SAFE_DISTANCE).is_empty() or _tower_attacking_me() != null:
+		return
+	_drink(&"healing_salve", "heal", hero.get_max_health() - hero.health)
+	if hero.get_max_mana() > 0.0:
+		_drink(&"mana_tea", "mana", hero.get_max_mana() - hero.mana)
+
+
+func _drink(item_id: StringName, value_key: String, missing: float) -> void:
+	if Modifier.find_on(hero, item_id) != null:
+		return  # уже действует
+	for slot in hero.items.size():
+		var item := hero.get_item(slot)
+		if item == null or item.id != item_id:
+			continue
+		if missing >= item.get_value(value_key) * DRINK_MISSING_SHARE and hero.order_use_item(slot):
+			_decide("пью: " + item.display_name)
+		return
+
+
+## Сколько ещё восстановят действующие мазь/чай (поле heal_per_tick или mana_per_tick).
+func _pending_regen(field: StringName) -> float:
+	var total := 0.0
+	for modifier in hero.modifiers:
+		if modifier is Item.RegenModifier and not modifier.is_expired() and modifier.remaining > 0.0:
+			total += float(modifier.get(field)) * modifier.remaining / modifier.tick_interval
+	return total
+
 
 ## Применяет одну подходящую способность. true — приказ отдан.
 func _use_abilities(enemy: Hero, mode: String) -> bool:

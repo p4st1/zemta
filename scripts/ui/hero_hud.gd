@@ -11,7 +11,7 @@ extends Control
 ##
 ## Клик по способности = нажатие её клавиши, Ctrl+клик — изучить.
 
-const PANEL_SIZE := Vector2(562.0, 134.0)
+const PANEL_SIZE := Vector2(704.0, 134.0)
 const PORTRAIT_RECT := Rect2(10.0, 10.0, 112.0, 112.0)
 const STATS_X := 132.0
 const SLOT_SIZE := 64.0
@@ -19,7 +19,13 @@ const SLOT_GAP := 10.0
 const SLOTS_X := 262.0
 const SLOTS_Y := 12.0
 const BARS_X := 262.0
-const BARS_RIGHT := 552.0
+const BARS_RIGHT := 694.0
+## Инвентарь — 6 слотов (3 x 2) справа от способностей.
+const ITEM_SLOT_SIZE := 38.0
+const ITEM_SLOT_GAP := 6.0
+const ITEMS_X := 566.0
+const ITEMS_Y := 10.0
+const ITEM_COLUMNS := 3
 const HEALTH_BAR_Y := 98.0
 const MANA_BAR_Y := 116.0
 ## Золото — отдельной плашкой в правом нижнем углу.
@@ -63,11 +69,15 @@ var controller: PlayerController = null
 var _font: Font = null
 ## Живая 3D-модель героя в окошке портрета.
 var _portrait: HeroPortrait = null
+## Магазин: кнопка над золотом и окно со списком предметов.
+var shop: ShopPanel = null
 ## Маленькие живые портреты остальных героев для верхней панели: Hero -> HeroPortrait.
 var _mini_portraits := {}
 var _panel: Control = null
 var _slots: Array[AbilitySlot] = []
 var _hovered_slot := -1
+var _item_slots: Array[ItemSlot] = []
+var _hovered_item := -1
 var _message := ""
 var _message_time := 0.0
 
@@ -80,6 +90,11 @@ func setup(p_hero: Hero, p_controller: PlayerController) -> void:
 		_portrait.name = "Portrait"
 		add_child(_portrait)
 	_portrait.setup(hero)
+	if shop == null:
+		shop = ShopPanel.new()
+		shop.name = "Shop"
+		add_child(shop)
+	shop.setup(hero, self)
 	controller.message.connect(show_message)
 	for i in _slots.size():
 		_slots[i].ability_index = i
@@ -111,6 +126,20 @@ func _ready() -> void:
 		_panel.add_child(slot)
 		_slots.append(slot)
 
+	for i in Hero.INVENTORY_SIZE:
+		var item_slot := ItemSlot.new()
+		item_slot.hud = self
+		item_slot.slot = i
+		item_slot.position = Vector2(ITEMS_X + (i % ITEM_COLUMNS) * (ITEM_SLOT_SIZE + ITEM_SLOT_GAP),
+				ITEMS_Y + (i / ITEM_COLUMNS) * (ITEM_SLOT_SIZE + ITEM_SLOT_GAP))
+		item_slot.size = Vector2(ITEM_SLOT_SIZE, ITEM_SLOT_SIZE)
+		item_slot.mouse_entered.connect(func() -> void: _hovered_item = i)
+		item_slot.mouse_exited.connect(func() -> void:
+			if _hovered_item == i:
+				_hovered_item = -1)
+		_panel.add_child(item_slot)
+		_item_slots.append(item_slot)
+
 
 func show_message(text: String) -> void:
 	if text.is_empty():
@@ -127,7 +156,15 @@ func _process(delta: float) -> void:
 	_panel.queue_redraw()
 	for slot in _slots:
 		slot.queue_redraw()
+	for item_slot in _item_slots:
+		item_slot.queue_redraw()
 	queue_redraw()
+
+
+## Клик по слоту предмета (из ItemSlot).
+func on_item_clicked(slot: int) -> void:
+	if controller != null:
+		controller.use_item(slot)
 
 
 ## Нажатие на значок способности (из AbilitySlot).
@@ -154,6 +191,8 @@ func _draw() -> void:
 	_draw_message()
 	if _hovered_slot >= 0:
 		_draw_tooltip(hero.get_ability(_hovered_slot), _slots[_hovered_slot])
+	elif _hovered_item >= 0 and hero.get_item(_hovered_item) != null:
+		_draw_item_tooltip(hero.get_item(_hovered_item), _item_slots[_hovered_item])
 
 
 func _draw_top_bar() -> void:
@@ -307,7 +346,22 @@ func _draw_tooltip(ability: Ability, slot: Control) -> void:
 				_levels_text(ability.cooldowns, ability.max_level)], 11, Color(0.6, 0.75, 1.0)])
 	if hero.can_learn(_slots.find(slot)):
 		lines.append(["Ctrl + %s — изучить" % HOTKEYS[_slots.find(slot)], 11, COLOR_LEARN])
+	_draw_tooltip_box(lines, slot)
 
+
+func _draw_item_tooltip(item: Item, slot: Control) -> void:
+	var lines: Array[Array] = []
+	var title := item.display_name
+	if item.is_consumable:
+		title += "  (x%d)" % item.charges
+	lines.append([title, 15, COLOR_TEXT])
+	lines.append([item.get_description(), 12, COLOR_TEXT])
+	lines.append(["Клавиша %d или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
+	_draw_tooltip_box(lines, slot)
+
+
+## Подсказка над слотом: строки [текст, размер, цвет].
+func _draw_tooltip_box(lines: Array[Array], slot: Control) -> void:
 	var padding := 10.0
 	var text_width := TOOLTIP_WIDTH - padding * 2.0
 	var height := padding
@@ -655,6 +709,49 @@ class AbilitySlot extends Control:
 			Ability.TargetType.PASSIVE:
 				draw_colored_polygon(PackedVector2Array([center + Vector2(0, -16), center + Vector2(14, 0),
 						center + Vector2(0, 16), center + Vector2(-14, 0)]), Color(color, color.a * 0.7))
+
+
+## Слот инвентаря: значок предмета, число штук, клавиша, перезарядка.
+class ItemSlot extends Control:
+	var hud: HeroHud = null
+	var slot := 0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func item_key() -> int:
+		return slot + 1
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			hud.on_item_clicked(slot)
+			accept_event()
+
+	func _draw() -> void:
+		var hero := hud.hero
+		if hero == null:
+			return
+		var rect := Rect2(Vector2.ZERO, size)
+		var item := hero.get_item(slot)
+		if item == null:
+			draw_rect(rect, Color(0.03, 0.03, 0.04, 0.9))
+			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.darkened(0.3), false, 1.0)
+		else:
+			item.draw_icon(self, rect)
+			if item.is_on_cooldown():
+				draw_rect(Rect2(0, 0, size.x, size.y * item.get_cooldown_fraction()), Color(0, 0, 0, 0.6))
+			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.lightened(0.2), false, 1.5)
+			if item.is_consumable:
+				var text := str(item.charges)
+				var font := hud._font
+				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+				draw_rect(Rect2(size.x - width - 5, size.y - 14, width + 4, 13), Color(0, 0, 0, 0.7))
+				draw_string(font, Vector2(size.x - width - 3, size.y - 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
+						Color.WHITE)
+		# Клавиша — в левом верхнем углу.
+		draw_rect(Rect2(1, 1, 12, 13), Color(0, 0, 0, 0.6))
+		draw_string(hud._font, Vector2(3, 12), str(item_key()), HORIZONTAL_ALIGNMENT_LEFT, -1, 10,
+				Color(1, 1, 1, 0.85 if item != null else 0.4))
 
 
 static func _draw_text_centered(canvas: CanvasItem, font: Font, text: String, baseline_center: Vector2, size: int,

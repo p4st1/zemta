@@ -24,6 +24,8 @@ signal respawned(hero: Hero)
 signal ability_cast(ability: Ability)
 ## Попытка применить способность не удалась (для сообщения в интерфейсе).
 signal cast_failed(ability: Ability, reason: String)
+## Купили, потратили или выбросили предмет.
+signal inventory_changed()
 
 enum Attribute { STRENGTH, AGILITY, INTELLIGENCE }
 
@@ -47,6 +49,8 @@ const STARTING_GOLD := 600
 ## Пассивный доход после 0:00.
 const GOLD_PER_SECOND := 1.5
 const INVENTORY_SIZE := 6
+## Покупать можно у своего фонтана (в этом радиусе) — или пока мёртв.
+const SHOP_RADIUS := 12.0
 
 ## Радиус, в котором герои получают опыт за смерть врага.
 const XP_SHARE_RADIUS := 12.0
@@ -129,6 +133,9 @@ func _physics_process(delta: float) -> void:
 	_earn_passive_gold(delta)
 	for ability in abilities:
 		ability.tick(delta)
+	for item in items:
+		if item != null:
+			(item as Item).tick(delta)
 
 
 # --- Атрибуты -------------------------------------------------------------------
@@ -239,7 +246,27 @@ func learn_ability(index: int) -> bool:
 ## Приказ применить способность. Для UNIT нужен target_unit, для POINT — target_point.
 ## Возвращает false (и шлёт cast_failed), если применить сейчас нельзя.
 func order_cast(index: int, target_unit: Unit = null, target_point := Vector3.ZERO) -> bool:
-	var ability := get_ability(index)
+	return _order_ability(get_ability(index), target_unit, target_point)
+
+
+## Приказ применить предмет из слота инвентаря (как способность).
+## Мгновенный предмет без цели (мазь, чай) применяется сразу и не сбивает текущий приказ:
+## выпил на бегу — бежишь дальше.
+func order_use_item(slot: int, target_unit: Unit = null, target_point := Vector3.ZERO) -> bool:
+	var item := get_item(slot)
+	if item != null and item.target_type == Ability.TargetType.NO_TARGET and item.cast_point <= 0.0:
+		var error := item.check_cast()
+		if error != Ability.CastError.OK:
+			if error != Ability.CastError.PASSIVE:
+				cast_failed.emit(item, item.get_error_text(error))
+			return false
+		item.begin_cast(null, global_position)
+		item._execute(global_position)
+		return true
+	return _order_ability(item, target_unit, target_point)
+
+
+func _order_ability(ability: Ability, target_unit: Unit, target_point: Vector3) -> bool:
 	if ability == null:
 		return false
 	var error := ability.check_cast()
@@ -309,7 +336,7 @@ func _earn_passive_gold(delta: float) -> void:
 		add_gold(whole)
 
 
-# --- Предметы (сами предметы появятся позже) -----------------------------------------
+# --- Предметы -----------------------------------------------------------------------
 
 func get_free_slot() -> int:
 	return items.find(null)
@@ -317,6 +344,75 @@ func get_free_slot() -> int:
 
 func has_free_slot() -> bool:
 	return get_free_slot() != -1
+
+
+func get_item(slot: int) -> Item:
+	return items[slot] as Item if slot >= 0 and slot < items.size() else null
+
+
+## Сколько штук (зарядов) предмета с этим id в инвентаре.
+func count_item(item_id: StringName) -> int:
+	var total := 0
+	for item in items:
+		if item != null and (item as Item).id == item_id:
+			total += maxi((item as Item).charges, 1)
+	return total
+
+
+func is_in_shop_range() -> bool:
+	return flat_distance_to(MapLayout.get_fountain_position(team)) <= SHOP_RADIUS
+
+
+## Почему сейчас нельзя купить предмет ("" — можно).
+func get_buy_error(item_id: StringName) -> String:
+	var item := Item.create(item_id)
+	if item == null:
+		return "Такого предмета нет"
+	if not is_dead and not is_in_shop_range():
+		return "Магазин — у своего фонтана"
+	if gold < item.price:
+		return "Не хватает золота"
+	if _stack_for(item) == null and not has_free_slot():
+		return "Нет места в инвентаре"
+	return ""
+
+
+## Покупает предмет: расходник добавляется зарядом к такому же, иначе — в свободный слот.
+func buy_item(item_id: StringName) -> bool:
+	if not get_buy_error(item_id).is_empty():
+		return false
+	var item := Item.create(item_id)
+	spend_gold(item.price)
+	var stack := _stack_for(item)
+	if stack != null:
+		stack.charges += 1
+	else:
+		item.owner = self
+		if item.is_consumable:
+			item.charges = 1
+		items[get_free_slot()] = item
+	inventory_changed.emit()
+	return true
+
+
+func remove_item(item: Item) -> void:
+	var slot := items.find(item)
+	if slot == -1:
+		return
+	items[slot] = null
+	if current_cast == item:
+		current_cast = null
+	inventory_changed.emit()
+
+
+## Тот же расходник, к которому можно добавить заряд (или null).
+func _stack_for(item: Item) -> Item:
+	if not item.is_consumable:
+		return null
+	for other in items:
+		if other != null and (other as Item).id == item.id and (other as Item).charges < item.max_charges:
+			return other
+	return null
 
 
 # --- Награды ---------------------------------------------------------------------------

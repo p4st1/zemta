@@ -26,6 +26,8 @@ signal targeting_changed(ability_index: int)
 enum Targeting { NONE, ABILITY, ATTACK }
 
 const ABILITY_KEYS := [KEY_Q, KEY_W, KEY_E, KEY_R]
+## Слоты предметов 1–6 (верхний ряд цифр).
+const ITEM_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6]
 ## Двойное нажатие клавиши способности быстрее этого — применить на себя.
 const DOUBLE_TAP_TIME := 0.35
 ## Пока зажата ПКМ, приказ «идти» повторяется с таким интервалом.
@@ -166,6 +168,11 @@ func _confirm_ability_target(screen_position: Vector2) -> void:
 
 func _handle_key(event: InputEventKey) -> void:
 	var key := event.physical_keycode
+	var slot := ITEM_KEYS.find(key)
+	if slot != -1:
+		use_item(slot)
+		get_viewport().set_input_as_handled()
+		return
 	var index := ABILITY_KEYS.find(key)
 	if index != -1:
 		if event.ctrl_pressed or event.meta_pressed:
@@ -201,6 +208,15 @@ func _handle_key(event: InputEventKey) -> void:
 		_:
 			return
 	get_viewport().set_input_as_handled()
+
+
+## Применить предмет из слота (клавиши 1–6 или клик по слоту).
+func use_item(slot: int) -> void:
+	var item := hero.get_item(slot)
+	if item == null:
+		return
+	cancel_targeting()
+	hero.order_use_item(slot)
 
 
 func use_ability(index: int) -> void:
