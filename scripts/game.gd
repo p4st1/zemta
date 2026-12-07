@@ -176,6 +176,7 @@ func _on_player_hero_died(_hero: Unit, _killer: Unit) -> void:
 
 func _play_match_sound(player_name: StringName, stream: AudioStream, volume_db: float) -> AudioStreamPlayer:
 	var player := AudioStreamPlayer.new()
+	player.bus = Settings.BUS_INTERFACE
 	player.name = player_name
 	player.stream = stream
 	player.volume_db = volume_db

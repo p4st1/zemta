@@ -13,6 +13,11 @@ extends RefCounted
 ##   auto_attack  — герой игрока сам бьёт врагов рядом, когда стоит без приказа;
 ##   edge_pan     — камера едет, когда мышь у края экрана;
 ##   camera_speed — множитель скорости прокрутки камеры (CAMERA_SPEED_MIN..MAX).
+## Звук (громкость 0..1, 0 — выключено):
+##   volume_master    — всё сразу (шина Master);
+##   volume_effects   — бой: герои, способности, предметы (шина BUS_EFFECTS);
+##   volume_interface — интерфейс и оповещения: магазин, добивания, начало матча
+##                      (шина BUS_INTERFACE).
 ##
 ## Settings.ensure_loaded() — прочитать файл и применить (вызывает главное меню);
 ## после изменения — Settings.apply(window) и Settings.save().
@@ -47,6 +52,8 @@ const KEY_ACTIONS := [
 	[&"camera", "Камера к герою", KEY_SPACE],
 ]
 const CAMERA_SPEED_MIN := 0.5
+const BUS_EFFECTS := &"Effects"
+const BUS_INTERFACE := &"Interface"
 const CAMERA_SPEED_MAX := 2.0
 ## Эти клавиши назначить нельзя: Esc — пауза и отмена, Enter — чат, модификаторы —
 ## Ctrl+клавиша и т.п.
@@ -63,6 +70,9 @@ static var keys := default_keys()
 static var auto_attack := true
 static var edge_pan := true
 static var camera_speed := 1.0
+static var volume_master := 1.0
+static var volume_effects := 1.0
+static var volume_interface := 1.0
 
 static var _loaded := false
 
@@ -88,6 +98,9 @@ static func load_file() -> void:
 	auto_attack = config.get_value("game", "auto_attack", auto_attack)
 	edge_pan = config.get_value("game", "edge_pan", edge_pan)
 	camera_speed = clampf(config.get_value("game", "camera_speed", camera_speed), CAMERA_SPEED_MIN, CAMERA_SPEED_MAX)
+	volume_master = clampf(config.get_value("audio", "master", volume_master), 0.0, 1.0)
+	volume_effects = clampf(config.get_value("audio", "effects", volume_effects), 0.0, 1.0)
+	volume_interface = clampf(config.get_value("audio", "interface", volume_interface), 0.0, 1.0)
 
 
 static func save() -> void:
@@ -100,14 +113,57 @@ static func save() -> void:
 	config.set_value("game", "auto_attack", auto_attack)
 	config.set_value("game", "edge_pan", edge_pan)
 	config.set_value("game", "camera_speed", camera_speed)
+	config.set_value("audio", "master", volume_master)
+	config.set_value("audio", "effects", volume_effects)
+	config.set_value("audio", "interface", volume_interface)
 	config.save(PATH)
 
 
-## Применяет всё: графику, курсор и игровые настройки.
+## Применяет всё: графику, курсор, звук и игровые настройки.
 static func apply(window: Window) -> void:
 	apply_graphics(window)
 	GameCursor.apply(cursor_size)
+	apply_audio()
 	apply_game()
+
+
+## Громкость шин. Шины эффектов и интерфейса создаются здесь же (идут в Master);
+## пока их нет, проигрыватели с такой шиной звучат через Master.
+static func apply_audio() -> void:
+	for bus_name in [BUS_EFFECTS, BUS_INTERFACE]:
+		if AudioServer.get_bus_index(bus_name) < 0:
+			AudioServer.add_bus()
+			var index := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(index, bus_name)
+			AudioServer.set_bus_send(index, &"Master")
+	_set_bus_volume(&"Master", volume_master)
+	_set_bus_volume(BUS_EFFECTS, volume_effects)
+	_set_bus_volume(BUS_INTERFACE, volume_interface)
+
+
+## Громкость шины (&"Master", BUS_EFFECTS, BUS_INTERFACE) — для окна настроек.
+static func get_volume(bus_name: StringName) -> float:
+	match bus_name:
+		BUS_EFFECTS: return volume_effects
+		BUS_INTERFACE: return volume_interface
+	return volume_master
+
+
+static func set_volume(bus_name: StringName, volume: float) -> void:
+	volume = clampf(volume, 0.0, 1.0)
+	match bus_name:
+		BUS_EFFECTS: volume_effects = volume
+		BUS_INTERFACE: volume_interface = volume
+		_: volume_master = volume
+	apply_audio()
+
+
+static func _set_bus_volume(bus_name: StringName, volume: float) -> void:
+	var index := AudioServer.get_bus_index(bus_name)
+	if index < 0:
+		return
+	AudioServer.set_bus_mute(index, volume <= 0.0)
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(volume, 0.0001)))
 
 
 ## Автоатака — герою игрока в идущем матче (камера читает свои настройки сама).

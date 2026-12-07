@@ -116,6 +116,7 @@ static func fade_out(player: AudioStreamPlayer3D, time: float) -> void:
 
 static func _make_player(stream: AudioStream, volume_db: float, pitch: float, near := false) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
+	player.bus = Settings.BUS_EFFECTS
 	player.stream = stream
 	player.volume_db = volume_db
 	player.pitch_scale = pitch

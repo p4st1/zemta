@@ -89,6 +89,7 @@ func _ready() -> void:
 		_coin_sound.add_stream(-1, stream)
 	_deny_sound = _make_deny_sound()
 	_audio = AudioStreamPlayer.new()
+	_audio.bus = Settings.BUS_INTERFACE
 	_audio.max_polyphony = 6
 	_audio.volume_db = -4.0
 	add_child(_audio)

@@ -9,6 +9,7 @@ extends Control
 ##   «Графика»    — режим окна и разрешение;
 ##   «Управление» — размер курсора и клавиши (клик по клавише → нажать новую; Esc — отмена;
 ##                  занятая клавиша меняется местами с другим действием);
+##   «Звук»       — общая громкость, звуки боя, интерфейс и оповещения;
 ##   «Игра»       — автоатака, прокрутка камеры краем экрана и её скорость.
 
 signal closed
@@ -30,7 +31,13 @@ const COLOR_WAIT := Color(0.45, 0.85, 1.0)
 const MODE_WINDOWED := 0
 const MODE_FULLSCREEN := 1
 
-enum Tab { GRAPHICS, CONTROLS, GAME }
+enum Tab { GRAPHICS, CONTROLS, AUDIO, GAME }
+## Ползунки громкости: [шина, название, пояснение].
+const VOLUME_ROWS := [
+	[&"Master", "Общая громкость", "Все звуки игры сразу."],
+	[Settings.BUS_EFFECTS, "Звуки боя", "Герои, способности, удары, предметы."],
+	[Settings.BUS_INTERFACE, "Интерфейс", "Магазин, добивания, начало матча, гибель героя."],
+]
 
 var tab: Tab = Tab.GRAPHICS
 ## Действие, для которого ждём новую клавишу (&"" — не ждём).
@@ -51,6 +58,8 @@ var _auto_attack_check: CheckButton = null
 var _edge_pan_check: CheckButton = null
 var _camera_slider: HSlider = null
 var _camera_value: Label = null
+var _volume_sliders := {}  # шина -> HSlider
+var _volume_values := {}  # шина -> Label
 
 
 ## Открывает окно поверх parent (одно за раз).
@@ -94,7 +103,7 @@ func _ready() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 28)
 	column.add_child(tabs)
-	for entry in [[Tab.GRAPHICS, "ГРАФИКА"], [Tab.CONTROLS, "УПРАВЛЕНИЕ"], [Tab.GAME, "ИГРА"]]:
+	for entry in [[Tab.GRAPHICS, "ГРАФИКА"], [Tab.CONTROLS, "УПРАВЛЕНИЕ"], [Tab.AUDIO, "ЗВУК"], [Tab.GAME, "ИГРА"]]:
 		var target: Tab = entry[0]
 		var button := _tab_button(entry[1])
 		button.pressed.connect(func() -> void: show_tab(target))
@@ -104,6 +113,7 @@ func _ready() -> void:
 
 	_pages[Tab.GRAPHICS] = _build_graphics_page()
 	_pages[Tab.CONTROLS] = _build_controls_page()
+	_pages[Tab.AUDIO] = _build_audio_page()
 	_pages[Tab.GAME] = _build_game_page()
 	for key in _pages:
 		var page: Control = _pages[key]
@@ -219,6 +229,46 @@ func _build_controls_page() -> Control:
 	right.add_child(_wrapped("Ctrl + клавиша способности — изучить её. Esc — пауза и отмена, " \
 		+ "его не назначить.", 12, COLOR_DIM, KEY_LABEL_WIDTH + KEY_BUTTON_SIZE.x + 12.0))
 	return page
+
+
+func _build_audio_page() -> Control:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 8)
+	for entry in VOLUME_ROWS:
+		var property: StringName = entry[0]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 24)
+		page.add_child(row)
+		var title := _row_label(entry[1])
+		title.custom_minimum_size.x = 170.0
+		row.add_child(title)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.focus_mode = Control.FOCUS_NONE
+		slider.custom_minimum_size = Vector2(280.0, 24.0)
+		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		slider.value_changed.connect(func(value: float) -> void: _on_volume_changed(property, value))
+		row.add_child(slider)
+		var value_label := _label("", 15, COLOR_TEXT)
+		value_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(value_label)
+		_volume_sliders[property] = slider
+		_volume_values[property] = value_label
+		page.add_child(_wrapped(entry[2], 13, COLOR_DIM, 620.0))
+		page.add_child(_spacer(10.0))
+	return page
+
+
+func _on_volume_changed(property: StringName, value: float) -> void:
+	Settings.set_volume(property, value)
+	_show_volume(property, value)
+	Settings.save()
+
+
+func _show_volume(property: StringName, value: float) -> void:
+	(_volume_values[property] as Label).text = "выкл." if value <= 0.0 else "%d%%" % roundi(value * 100.0)
 
 
 func _build_game_page() -> Control:
@@ -337,6 +387,10 @@ func _refresh() -> void:
 	_edge_pan_check.set_pressed_no_signal(Settings.edge_pan)
 	_camera_slider.set_value_no_signal(Settings.camera_speed)
 	_camera_value.text = "%d%%" % roundi(Settings.camera_speed * 100.0)
+	for property: StringName in _volume_sliders:
+		var volume := Settings.get_volume(property)
+		(_volume_sliders[property] as HSlider).set_value_no_signal(volume)
+		_show_volume(property, volume)
 	_cursor_option.select(Settings.cursor_size)
 	var pixels: int = GameCursor.SIZES[Settings.cursor_size]
 	_cursor_preview.texture = ImageTexture.create_from_image(GameCursor.make_arrow(pixels)) if pixels > 0 else null

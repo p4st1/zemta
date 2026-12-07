@@ -74,6 +74,7 @@ func _ready() -> void:
 	add_child(_window)
 
 	_audio = AudioStreamPlayer.new()
+	_audio.bus = Settings.BUS_INTERFACE
 	_audio.stream = BUY_SOUND
 	_audio.volume_db = BUY_VOLUME_DB
 	_audio.max_polyphony = 3
