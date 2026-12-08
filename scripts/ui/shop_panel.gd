@@ -159,9 +159,9 @@ func _on_button_input(event: InputEvent) -> void:
 
 func _draw_button() -> void:
 	var rect := Rect2(Vector2.ZERO, _button.size)
-	var back := COLOR_BACK.lerp(COLOR_GOLD, 0.25 if is_open else (0.12 if _button_hovered else 0.0))
-	_button.draw_rect(rect, back)
-	_button.draw_rect(rect, COLOR_GOLD if is_open else COLOR_EDGE, false, 1.0)
+	HeroHud.draw_plate(_button, rect, 6.0, 0.0, is_open)
+	if is_open or _button_hovered:
+		_button.draw_rect(rect.grow(-1.0), Color(COLOR_GOLD, 0.16 if is_open else 0.08))
 	var in_range := hero != null and hero.can_shop_here()
 	# Точка-индикатор: зелёная — у фонтана (покупки в сумку), серая — в тайник.
 	_button.draw_circle(Vector2(14.0, rect.size.y * 0.5), 4.0, COLOR_OK if in_range else COLOR_DIM)
@@ -204,9 +204,9 @@ func _draw_window() -> void:
 	if hero == null:
 		return
 	var size := _window.size
-	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_BACK)
-	_window.draw_rect(Rect2(Vector2.ZERO, size), COLOR_EDGE, false, 1.0)
-	_text(_window, "Магазин", Vector2(14.0, 26.0), 18, COLOR_GOLD)
+	HeroHud.draw_plate(_window, Rect2(Vector2.ZERO, size), 10.0, 0.0)
+	_window.draw_string(hud._title_font if hud != null else _font, Vector2(14.0, 27.0), "МАГАЗИН",
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, HeroHud.COLOR_XP)
 	_text(_window, "%s / Esc — закрыть" % Settings.key_name(&"shop"), Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
 	var in_range := hero.can_shop_here()
 	_text(_window, "У фонтана — покупки сразу в сумку" if in_range else "Далеко от фонтана — покупки в тайник",

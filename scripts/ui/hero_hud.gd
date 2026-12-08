@@ -2,66 +2,76 @@ class_name HeroHud
 extends Control
 ## Интерфейс игрока.
 ##
-##   внизу по центру — панель героя: портрет с уровнем и опытом, характеристики,
-##                     способности Q/W/E/R (перезарядка, мана, уровни, «можно изучить»),
-##                     полоски здоровья и маны с числами, золото и счёт K/D/LH/DN;
+##   внизу по центру — панель героя: портрет с уровнем (кольцо — опыт до следующего),
+##                     характеристики и атрибуты, способности одним рядом (с доп. способностью —
+##                     пять), полоски здоровья и маны с числами и регенерацией, сумка 3 x 2;
 ##   над портретом   — значки баффов и дебаффов с таймером;
-##   вверху по центру — время матча и счёт убийств команд;
-##   над панелью      — сообщения («Недостаточно маны»), подсказка к способности.
+##   над сумкой      — тайник (когда в нём что-то есть);
+##   вверху по центру — время матча, счёт убийств команд и карточки героев;
+##   слева вверху    — личный счёт: убийства / смерти, добито / денаи;
+##   справа внизу    — золото, над ним кнопки магазина и курьера (ShopPanel, CourierButton);
+##   над панелью      — сообщения («Недостаточно маны»), подсказка к способности и предмету.
 ##
+## Оформление — как в главном меню: тёмные плашки со скошенными углами и золотистой каймой.
 ## Клик по способности = нажатие её клавиши, Ctrl+клик — изучить.
 
-const PANEL_SIZE := Vector2(704.0, 134.0)
-const PORTRAIT_RECT := Rect2(10.0, 10.0, 112.0, 112.0)
-const STATS_X := 132.0
-const SLOT_SIZE := 64.0
+const PANEL_SIZE := Vector2(852.0, 146.0)
+## Скос верхних углов панели.
+const PANEL_BEVEL := 18.0
+const PORTRAIT_RECT := Rect2(14.0, 14.0, 118.0, 118.0)
+const STATS_X := 148.0
+const STATS_WIDTH := 128.0
+## Способности — ряд по центру своей области; под ними полоски здоровья и маны.
+const ABILITY_AREA_X := 292.0
+const ABILITY_AREA_WIDTH := 350.0
+const SLOT_SIZE := 62.0
 const SLOT_GAP := 10.0
-const SLOTS_X := 262.0
-const SLOTS_Y := 12.0
-## Доп. способность (пятая) — маленький слот над панелью, у правого края ульты.
-const EXTRA_SLOT_SIZE := 40.0
-const BARS_X := 262.0
-const BARS_RIGHT := 694.0
-## Инвентарь — 6 слотов (3 x 2) справа от способностей.
-const ITEM_SLOT_SIZE := 38.0
-const ITEM_SLOT_GAP := 6.0
-const ITEMS_X := 566.0
-const ITEMS_Y := 10.0
-## Тайник: полоска маленьких слотов над сумкой (видна, когда в тайнике что-то есть).
-const STASH_SLOT_SIZE := 26.0
-const STASH_SLOT_GAP := 3.0
-const ITEM_COLUMNS := 3
+const SLOTS_Y := 14.0
 const HEALTH_BAR_Y := 98.0
-const MANA_BAR_Y := 116.0
-## Золото — отдельной плашкой в правом нижнем углу.
-const GOLD_BOX_SIZE := Vector2(150.0, 44.0)
+const HEALTH_BAR_HEIGHT := 18.0
+const MANA_BAR_Y := 120.0
+const MANA_BAR_HEIGHT := 13.0
+## Инвентарь — 6 слотов (3 x 2) справа от способностей.
+const ITEM_SLOT_SIZE := 52.0
+const ITEM_SLOT_GAP := 6.0
+const ITEMS_X := 662.0
+const ITEMS_Y := 14.0
+const ITEM_COLUMNS := 3
+## Тайник: полоска маленьких слотов над сумкой (видна, когда в тайнике что-то есть).
+const STASH_SLOT_SIZE := 28.0
+const STASH_SLOT_GAP := 4.0
+## Золото — отдельной плашкой в правом нижнем углу (над ней — магазин и курьер).
+const GOLD_BOX_SIZE := Vector2(170.0, 46.0)
 ## Счёт игрока (убийства/смерти, добито/денаи) — плашкой в левом верхнем углу.
-const SCORE_BOX_SIZE := Vector2(176.0, 52.0)
+const SCORE_BOX_SIZE := Vector2(196.0, 56.0)
 const CORNER_MARGIN := 8.0
 
-const BUFF_SIZE := 24.0
+const BUFF_SIZE := 28.0
 const MESSAGE_TIME := 2.2
 const MESSAGE_FADE := 0.5
-const TOOLTIP_WIDTH := 320.0
+const TOOLTIP_WIDTH := 340.0
 
-const COLOR_PANEL := Color(0.07, 0.08, 0.10, 0.92)
+const COLOR_PANEL := Color(0.045, 0.05, 0.06, 0.94)
+const COLOR_PANEL_TOP := Color(0.09, 0.09, 0.10, 0.94)
 const COLOR_PANEL_EDGE := Color(0.32, 0.30, 0.26)
+const COLOR_TRIM := Color(0.62, 0.51, 0.31)
 const COLOR_TEXT := Color(0.92, 0.90, 0.85)
 const COLOR_DIM := Color(0.60, 0.60, 0.58)
 const COLOR_HEALTH := Color(0.22, 0.72, 0.22)
 const COLOR_MANA := Color(0.22, 0.45, 0.95)
-const COLOR_XP := Color(0.85, 0.70, 0.25)
+const COLOR_XP := Color(0.86, 0.74, 0.48)
 const COLOR_GOLD := Color(1.0, 0.82, 0.30)
 const COLOR_LEARN := Color(1.0, 0.85, 0.35)
 const COLOR_MESSAGE := Color(1.0, 0.35, 0.30)
 const COLOR_DAWN := Color(0.40, 0.85, 0.40)
 const COLOR_DUSK := Color(0.90, 0.35, 0.30)
+const ATTRIBUTE_COLORS := [Color(0.95, 0.40, 0.35), Color(0.40, 0.90, 0.40), Color(0.40, 0.70, 1.0)]
 ## Верхняя панель: в центре — время и счёт, по бокам — карточки героев команд.
-const TOP_CENTER_WIDTH := 200.0
-const TOP_CENTER_HEIGHT := 40.0
-const CARD_SIZE := Vector2(64.0, 40.0)
+const TOP_CENTER_WIDTH := 220.0
+const TOP_CENTER_HEIGHT := 52.0
+const CARD_SIZE := Vector2(68.0, 42.0)
 const CARD_GAP := 6.0
-const CARD_TOP := 4.0
+const CARD_TOP := 5.0
 const CARD_HEALTH_HEIGHT := 5.0
 const CARD_MANA_HEIGHT := 3.0
 const MINI_PORTRAIT_PIXELS := Vector2i(128, 128)
@@ -71,6 +81,8 @@ var hero: Hero = null
 var controller: PlayerController = null
 
 var _font: Font = null
+## Заголовочный шрифт (как в меню): имена, подписи разделов.
+var _title_font: SystemFont = null
 ## Живая 3D-модель героя в окошке портрета.
 var _portrait: HeroPortrait = null
 ## Магазин: кнопка над золотом и окно со списком предметов.
@@ -115,6 +127,9 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
+	_title_font = SystemFont.new()
+	_title_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
+	_title_font.font_weight = 600
 
 	# Сама панель «ловит» мышь, чтобы клик по ней не отправлял героя идти.
 	_panel = Control.new()
@@ -128,13 +143,7 @@ func _ready() -> void:
 		var slot := AbilitySlot.new()
 		slot.hud = self
 		slot.ability_index = i
-		if i < 4:
-			slot.position = Vector2(SLOTS_X + i * (SLOT_SIZE + SLOT_GAP), SLOTS_Y)
-			slot.size = Vector2(SLOT_SIZE, SLOT_SIZE)
-		else:
-			slot.position = Vector2(SLOTS_X + 4 * SLOT_SIZE + 3 * SLOT_GAP - EXTRA_SLOT_SIZE,
-					-EXTRA_SLOT_SIZE - 8.0)
-			slot.size = Vector2(EXTRA_SLOT_SIZE, EXTRA_SLOT_SIZE)
+		slot.size = Vector2(SLOT_SIZE, SLOT_SIZE)
 		slot.mouse_entered.connect(func() -> void: _hovered_slot = i)
 		slot.mouse_exited.connect(func() -> void:
 			if _hovered_slot == i:
@@ -177,13 +186,28 @@ func _process(delta: float) -> void:
 	var screen := get_viewport_rect().size
 	_panel.position = Vector2(roundf((screen.x - PANEL_SIZE.x) * 0.5), screen.y - PANEL_SIZE.y)
 	_panel.queue_redraw()
+	_layout_slots()
 	for slot in _slots:
-		# Пятый слот есть только у героев с доп. способностью.
-		slot.visible = hero != null and hero.get_ability(slot.ability_index) != null
 		slot.queue_redraw()
 	for item_slot in _item_slots:
 		item_slot.queue_redraw()
 	queue_redraw()
+
+
+## Способности — одним рядом по центру своей области (пятый слот есть только у героев
+## с доп. способностью).
+func _layout_slots() -> void:
+	var count := 0
+	for slot in _slots:
+		slot.visible = hero != null and hero.get_ability(slot.ability_index) != null
+		if slot.visible:
+			count += 1
+	var width := count * SLOT_SIZE + maxi(count - 1, 0) * SLOT_GAP
+	var x := ABILITY_AREA_X + roundf((ABILITY_AREA_WIDTH - width) * 0.5)
+	for slot in _slots:
+		if slot.visible:
+			slot.position = Vector2(x, SLOTS_Y)
+			x += SLOT_SIZE + SLOT_GAP
 
 
 ## Клик по слоту предмета (из ItemSlot).
@@ -202,6 +226,48 @@ func on_slot_clicked(index: int, learn: bool) -> void:
 		return
 	if controller != null:
 		controller.use_ability(index)
+
+
+# --- Плашки -------------------------------------------------------------------------------
+
+## Плашка в стиле меню: многоугольник со скошенными углами, градиент сверху вниз и кайма.
+## bevel_top — скос верхних углов, bevel_bottom — нижних. edges — какие стороны обвести
+## золотистой каймой (верх / низ), остальные — тёмной.
+static func draw_plate(canvas: CanvasItem, rect: Rect2, bevel_top: float, bevel_bottom: float,
+		trim_top := true, trim_bottom := false) -> void:
+	var a := rect.position
+	var b := rect.end
+	var corners := [
+		Vector2(a.x + bevel_top, a.y), Vector2(b.x - bevel_top, a.y), Vector2(b.x, a.y + bevel_top),
+		Vector2(b.x, b.y - bevel_bottom), Vector2(b.x - bevel_bottom, b.y), Vector2(a.x + bevel_bottom, b.y),
+		Vector2(a.x, b.y - bevel_bottom), Vector2(a.x, a.y + bevel_top),
+	]
+	var top_line := PackedVector2Array([corners[7], corners[0], corners[1], corners[2]])
+	var bottom_line := PackedVector2Array([corners[3], corners[4], corners[5], corners[6]])
+	# Без скоса соседние углы совпадают — повторы убираем, иначе многоугольник не разбить.
+	var points := PackedVector2Array()
+	for corner: Vector2 in corners:
+		if points.is_empty() or not points[points.size() - 1].is_equal_approx(corner):
+			points.append(corner)
+	if points.size() > 1 and points[0].is_equal_approx(points[points.size() - 1]):
+		points.remove_at(points.size() - 1)
+	var colors := PackedColorArray()
+	for p in points:
+		var t := clampf((p.y - a.y) / maxf(rect.size.y, 1.0), 0.0, 1.0)
+		colors.append(COLOR_PANEL_TOP.lerp(COLOR_PANEL, t))
+	canvas.draw_polygon(points, colors)
+	canvas.draw_polyline(points + PackedVector2Array([points[0]]), COLOR_PANEL_EDGE, 1.0, true)
+	if trim_top:
+		canvas.draw_polyline(top_line, COLOR_TRIM, 2.0, true)
+	if trim_bottom:
+		canvas.draw_polyline(bottom_line, COLOR_TRIM, 2.0, true)
+
+
+## Ячейка-«гнездо» для значка: тёмная впадина с тонкой рамкой.
+static func draw_socket(canvas: CanvasItem, rect: Rect2) -> void:
+	canvas.draw_rect(rect.grow(2.0), Color(0, 0, 0, 0.55))
+	canvas.draw_rect(rect, Color(0.025, 0.028, 0.035))
+	canvas.draw_rect(rect.grow(2.0), COLOR_PANEL_EDGE.darkened(0.25), false, 1.0)
 
 
 # --- Верх экрана, сообщения, подсказка, баффы (рисуются на весь экран) -------------------
@@ -228,14 +294,14 @@ func _draw_top_bar() -> void:
 	var dawn := _top_bar_heroes(Unit.Team.DAWN)
 	var dusk := _top_bar_heroes(Unit.Team.DUSK)
 	var per_side := maxi(dawn.size(), dusk.size())
-	var cards_width := per_side * (CARD_SIZE.x + CARD_GAP) + CARD_GAP
+	var cards_width := per_side * (CARD_SIZE.x + CARD_GAP) + CARD_GAP + 10.0
 	var rect := Rect2(roundf((get_viewport_rect().size.x - TOP_CENTER_WIDTH) * 0.5), 0.0,
 			TOP_CENTER_WIDTH, TOP_CENTER_HEIGHT)
-	# Общая плашка: под карточками чуть ниже (там полоски здоровья и маны).
-	var cards_height := CARD_TOP + CARD_SIZE.y + 2.0 + CARD_HEALTH_HEIGHT + 1.0 + CARD_MANA_HEIGHT + 4.0
+	# Общая плашка: карточки с полосками здоровья и маны, по центру — ниже, с часами.
+	var cards_height := CARD_TOP + CARD_SIZE.y + 2.0 + CARD_HEALTH_HEIGHT + 1.0 + CARD_MANA_HEIGHT + 6.0
 	var back := Rect2(rect.position.x - cards_width, 0.0, rect.size.x + cards_width * 2.0, cards_height)
-	draw_rect(back, COLOR_PANEL)
-	draw_line(Vector2(back.position.x, back.end.y), back.end, COLOR_PANEL_EDGE, 1.0)
+	draw_plate(self, back, 0.0, 12.0, false, true)
+	draw_plate(self, Rect2(rect.position.x, 0.0, rect.size.x, cards_height + 12.0), 0.0, 16.0, false, true)
 	# Заря — слева от центра, Мгла — справа; первый герой команды — ближе к центру.
 	for i in dawn.size():
 		var x := rect.position.x - (i + 1) * (CARD_SIZE.x + CARD_GAP)
@@ -244,12 +310,12 @@ func _draw_top_bar() -> void:
 		var x := rect.end.x + CARD_GAP + i * (CARD_SIZE.x + CARD_GAP)
 		_draw_hero_card(dusk[i], Rect2(Vector2(x, CARD_TOP), CARD_SIZE))
 	var center := rect.get_center()
-	_text_centered(Game.format_time(game.match_time), Vector2(center.x, rect.position.y + 26.0), 18, COLOR_TEXT)
+	_text_centered_on(self, Game.format_time(game.match_time), Vector2(center.x, 36.0), 22, COLOR_TEXT)
 	var score := _team_kills()
-	_text_centered("Заря", Vector2(rect.position.x + 36.0, rect.position.y + 17.0), 11, COLOR_DAWN)
-	_text_centered(str(score[Unit.Team.DAWN]), Vector2(rect.position.x + 36.0, rect.position.y + 34.0), 15, COLOR_TEXT)
-	_text_centered("Мгла", Vector2(rect.end.x - 36.0, rect.position.y + 17.0), 11, COLOR_DUSK)
-	_text_centered(str(score[Unit.Team.DUSK]), Vector2(rect.end.x - 36.0, rect.position.y + 34.0), 15, COLOR_TEXT)
+	_text_centered_on(self, "ЗАРЯ", Vector2(rect.position.x + 38.0, 19.0), 11, COLOR_DAWN, _title_font)
+	_text_centered_on(self, str(score[Unit.Team.DAWN]), Vector2(rect.position.x + 38.0, 44.0), 22, COLOR_TEXT)
+	_text_centered_on(self, "МГЛА", Vector2(rect.end.x - 38.0, 19.0), 11, COLOR_DUSK, _title_font)
+	_text_centered_on(self, str(score[Unit.Team.DUSK]), Vector2(rect.end.x - 38.0, 44.0), 22, COLOR_TEXT)
 
 
 ## Карточка героя в верхней панели: живой портрет, уровень, здоровье и мана;
@@ -268,7 +334,7 @@ func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 		var source_size := Vector2(texture.get_size())
 		var band := source_size.x * rect.size.y / rect.size.x
 		var source := Rect2(0.0, (source_size.y - band) * 0.5, source_size.x, band)
-		draw_texture_rect_region(texture, rect, source)
+		draw_texture_rect_region(texture, rect, source, Color(0.6, 0.6, 0.6) if other.is_dead else Color.WHITE)
 	var edge := COLOR_DAWN if other.team == Unit.Team.DAWN else COLOR_DUSK
 	if other == hero:
 		edge = COLOR_XP
@@ -277,13 +343,14 @@ func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 	draw_rect(rect, edge, false, 2.0 if other == hero else 1.0)
 
 	# Уровень — в левом нижнем углу.
-	var level_rect := Rect2(rect.position.x + 1.0, rect.end.y - 14.0, 16.0, 13.0)
-	draw_rect(level_rect, Color(0, 0, 0, 0.7))
+	var level_rect := Rect2(rect.position.x + 1.0, rect.end.y - 15.0, 18.0, 14.0)
+	draw_rect(level_rect, Color(0, 0, 0, 0.75))
 	_text_centered(str(other.level), level_rect.get_center() + Vector2(0, 4.5), 11, COLOR_TEXT)
 
 	if other.is_dead:
-		draw_rect(rect, Color(0, 0, 0, 0.2))
-		_text_centered(str(ceili(other.respawn_time_left)), rect.get_center() + Vector2(0, 7.0), 20, COLOR_MESSAGE)
+		draw_rect(rect, Color(0, 0, 0, 0.35))
+		_draw_text_centered(self, _font, str(ceili(other.respawn_time_left)), rect.get_center() + Vector2(0, 7.0), 20,
+				COLOR_MESSAGE)
 
 	# Здоровье и мана под карточкой.
 	var friendly := hero != null and other.team == hero.team
@@ -337,25 +404,28 @@ func _sync_mini_portraits() -> void:
 			_mini_portraits.erase(other)
 
 
+## Баффы и дебаффы — ряд над портретом: рамка цвета (зелёная / красная), убывающая дуга
+## — оставшееся время.
 func _draw_buffs() -> void:
 	var x := _panel.position.x + PORTRAIT_RECT.position.x
-	var y := _panel.position.y - BUFF_SIZE - 6.0
+	var y := _panel.position.y - BUFF_SIZE - 8.0
 	for modifier: Modifier in hero.modifiers:
 		if modifier.display_name.is_empty():
 			continue
 		var rect := Rect2(x, y, BUFF_SIZE, BUFF_SIZE)
-		draw_rect(rect.grow(1.0), Color(0.85, 0.2, 0.15) if modifier.is_debuff else Color(0.3, 0.8, 0.3))
+		var edge := Color(0.85, 0.2, 0.15) if modifier.is_debuff else Color(0.3, 0.8, 0.3)
+		draw_rect(rect.grow(2.0), Color(0, 0, 0, 0.6))
 		if modifier.icon != null:
 			draw_texture_rect(modifier.icon, rect, false)
 		else:
 			draw_rect(rect, modifier.icon_color.darkened(0.15))
-			draw_circle(rect.get_center(), BUFF_SIZE * 0.22, Color(1, 1, 1, 0.75))
+			draw_circle(rect.get_center(), BUFF_SIZE * 0.2, Color(1, 1, 1, 0.75))
 		if not modifier.is_permanent():
-			# Оставшееся время — светлая дуга по кругу, убывает по часовой.
+			# Оставшееся время — тёмный сектор растёт по часовой, по краю — светлая дуга.
 			var left := modifier.get_time_fraction()
-			draw_arc(rect.get_center(), BUFF_SIZE * 0.38, -PI * 0.5, -PI * 0.5 + TAU * left, 24,
-					Color.WHITE, 2.0)
-		x += BUFF_SIZE + 5.0
+			draw_arc(rect.get_center(), BUFF_SIZE * 0.42, -PI * 0.5, -PI * 0.5 + TAU * left, 24, Color(1, 1, 1, 0.9), 2.0)
+		draw_rect(rect.grow(1.0), edge, false, 1.5)
+		x += BUFF_SIZE + 6.0
 
 
 func _draw_stash() -> void:
@@ -363,64 +433,60 @@ func _draw_stash() -> void:
 		return
 	var count := Hero.STASH_SIZE
 	var width := count * STASH_SLOT_SIZE + (count - 1) * STASH_SLOT_GAP
-	var right := _panel.position.x + PANEL_SIZE.x - 6.0
-	var top := _panel.position.y - STASH_SLOT_SIZE - 8.0
-	var back := Rect2(right - width - 6.0, top - 20.0, width + 12.0, STASH_SLOT_SIZE + 26.0)
-	draw_rect(back, Color(COLOR_PANEL, 0.92))
-	draw_rect(back, COLOR_PANEL_EDGE, false, 1.0)
-	draw_string(_font, Vector2(back.position.x + 6.0, top - 6.0), "Тайник — %s: привезёт курьер" % Settings.key_name(&"courier"),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COLOR_DIM)
+	var right := _panel.position.x + ITEMS_X + ITEM_COLUMNS * (ITEM_SLOT_SIZE + ITEM_SLOT_GAP) - ITEM_SLOT_GAP
+	var top := _panel.position.y - STASH_SLOT_SIZE - 12.0
+	var back := Rect2(right - width - 10.0, top - 24.0, width + 20.0, STASH_SLOT_SIZE + 32.0)
+	draw_plate(self, back, 8.0, 0.0)
+	draw_string(_title_font, Vector2(back.position.x + 10.0, top - 8.0), "ТАЙНИК", HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
+			COLOR_XP)
+	draw_string(_font, Vector2(back.position.x + 10.0, top - 8.0), "%s — привезёт курьер" % Settings.key_name(&"courier"),
+			HORIZONTAL_ALIGNMENT_RIGHT, back.size.x - 20.0, 11, COLOR_DIM)
 	for i in count:
 		var rect := Rect2(right - width + i * (STASH_SLOT_SIZE + STASH_SLOT_GAP), top, STASH_SLOT_SIZE, STASH_SLOT_SIZE)
 		var item := hero.get_stash_item(i)
 		if item == null:
-			draw_rect(rect, Color(0.03, 0.03, 0.04, 0.9))
-			draw_rect(rect, COLOR_PANEL_EDGE.darkened(0.3), false, 1.0)
+			draw_socket(self, rect)
 			continue
 		item.draw_icon(self, rect)
 		draw_rect(rect, COLOR_PANEL_EDGE.lightened(0.2), false, 1.0)
 		if item.is_consumable:
-			var text := str(item.charges)
-			var text_width := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-			draw_rect(Rect2(rect.end.x - text_width - 4.0, rect.end.y - 12.0, text_width + 3.0, 11.0), Color(0, 0, 0, 0.7))
-			draw_string(_font, Vector2(rect.end.x - text_width - 2.5, rect.end.y - 3.0), text,
-					HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color.WHITE)
+			_draw_count(self, _font, rect, item.charges, 10)
 
 
 func _draw_message() -> void:
 	if _message_time <= 0.0:
 		return
 	var alpha := clampf(_message_time / MESSAGE_FADE, 0.0, 1.0)
-	var position := Vector2(get_viewport_rect().size.x * 0.5, _panel.position.y - 70.0)
-	_text_centered(_message, position + Vector2(1, 1), 18, Color(0, 0, 0, alpha * 0.8))
-	_text_centered(_message, position, 18, Color(COLOR_MESSAGE, alpha))
+	var position := Vector2(get_viewport_rect().size.x * 0.5, _panel.position.y - 78.0)
+	_text_centered_on(self, _message, position + Vector2(1, 1), 19, Color(0, 0, 0, alpha * 0.8))
+	_text_centered_on(self, _message, position, 19, Color(COLOR_MESSAGE, alpha))
 
 
 func _draw_tooltip(ability: Ability, slot: Control) -> void:
 	if ability == null:
 		return
 	var lines: Array[Array] = []  # [текст, размер, цвет]
-	var title := ability.display_name
+	var subtitle := _target_type_text(ability)
 	if ability.is_learned():
-		title += "  (ур. %d)" % ability.level
-	lines.append([title, 15, COLOR_TEXT])
-	lines.append([_target_type_text(ability), 11, COLOR_DIM])
-	lines.append([ability.get_description(), 12, COLOR_TEXT])
+		subtitle = "Уровень %d из %d  ·  %s" % [ability.level, ability.max_level, subtitle]
+	elif ability.is_ultimate:
+		subtitle = "Ульта  ·  " + subtitle
+	lines.append([subtitle, 11, COLOR_DIM])
+	lines.append([ability.get_description(), 13, COLOR_TEXT])
 	if not ability.is_passive():
 		lines.append(["Мана: %s    Перезарядка: %s с" % [_levels_text(ability.mana_costs, ability.max_level),
 				_levels_text(ability.cooldowns, ability.max_level)], 11, Color(0.6, 0.75, 1.0)])
 	if hero.can_learn(_slots.find(slot)):
 		lines.append(["Ctrl + %s — изучить" % ability_key(_slots.find(slot)), 11, COLOR_LEARN])
-	_draw_tooltip_box(lines, slot)
+	_draw_tooltip_box(ability.display_name, lines, slot)
 
 
 func _draw_item_tooltip(item: Item, slot: Control) -> void:
 	var lines: Array[Array] = []
 	var title := item.display_name
 	if item.is_consumable:
-		title += "  (x%d)" % item.charges
-	lines.append([title, 15, COLOR_TEXT])
-	lines.append([item.get_description(), 12, COLOR_TEXT])
+		title += "  ×%d" % item.charges
+	lines.append([item.get_description(), 13, COLOR_TEXT])
 	if item.get_cooldown() > 0.0:
 		lines.append(["Перезарядка: %s с" % Ability._format_number(item.get_cooldown()), 11, Color(0.6, 0.75, 1.0)])
 	if item.is_passive():
@@ -429,49 +495,62 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 		lines.append(["Клавиша %s или клик, затем точка на земле или мини-карте" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	else:
 		lines.append(["Клавиша %s или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
-	_draw_tooltip_box(lines, slot)
+	_draw_tooltip_box(title, lines, slot)
 
 
-## Подсказка над слотом: строки [текст, размер, цвет].
-func _draw_tooltip_box(lines: Array[Array], slot: Control) -> void:
-	var padding := 10.0
+## Подсказка над слотом: заголовок (шрифтом заголовков), черта и строки [текст, размер, цвет].
+func _draw_tooltip_box(title: String, lines: Array[Array], slot: Control) -> void:
+	var padding := 12.0
 	var text_width := TOOLTIP_WIDTH - padding * 2.0
-	var height := padding
+	var title_size := 16
+	var height := padding + _title_font.get_height(title_size) + 9.0
 	for line in lines:
-		height += _font.get_multiline_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, text_width, line[1]).y + 4.0
-	height += padding - 4.0
+		height += _font.get_multiline_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, text_width, line[1]).y + 5.0
+	height += padding - 5.0
 	var slot_rect := slot.get_global_rect()
-	var rect := Rect2(slot_rect.get_center().x - TOOLTIP_WIDTH * 0.5, slot_rect.position.y - height - 10.0,
+	var rect := Rect2(slot_rect.get_center().x - TOOLTIP_WIDTH * 0.5, _panel.position.y - height - 12.0,
 			TOOLTIP_WIDTH, height)
 	rect.position.x = clampf(rect.position.x, 4.0, get_viewport_rect().size.x - TOOLTIP_WIDTH - 4.0)
-	draw_rect(rect, Color(0.05, 0.05, 0.07, 0.96))
-	draw_rect(rect, COLOR_PANEL_EDGE, false, 1.0)
+	draw_plate(self, rect, 8.0, 0.0)
 	var y := rect.position.y + padding
+	draw_string(_title_font, Vector2(rect.position.x + padding, y + _title_font.get_ascent(title_size)), title.to_upper(),
+			HORIZONTAL_ALIGNMENT_LEFT, text_width, title_size, COLOR_XP)
+	y += _title_font.get_height(title_size) + 4.0
+	draw_line(Vector2(rect.position.x + padding, y), Vector2(rect.end.x - padding, y), COLOR_PANEL_EDGE, 1.0)
+	y += 5.0
 	for line in lines:
 		var size: int = line[1]
 		draw_multiline_string(_font, Vector2(rect.position.x + padding, y + _font.get_ascent(size)), line[0],
 				HORIZONTAL_ALIGNMENT_LEFT, text_width, size, -1, line[2])
-		y += _font.get_multiline_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, text_width, size).y + 4.0
+		y += _font.get_multiline_string_size(line[0], HORIZONTAL_ALIGNMENT_LEFT, text_width, size).y + 5.0
 
 
 # --- Нижняя панель ------------------------------------------------------------------------
 
 func _draw_panel() -> void:
 	var canvas := _panel
-	canvas.draw_rect(Rect2(Vector2.ZERO, PANEL_SIZE), COLOR_PANEL)
-	canvas.draw_rect(Rect2(Vector2.ZERO, PANEL_SIZE), COLOR_PANEL_EDGE, false, 1.0)
+	draw_plate(canvas, Rect2(Vector2.ZERO, PANEL_SIZE + Vector2(0.0, 4.0)), PANEL_BEVEL, 0.0)
+	# Тонкие разделители между частями панели.
+	for x in [STATS_X - 8.0, ABILITY_AREA_X - 8.0, ITEMS_X - 10.0]:
+		canvas.draw_line(Vector2(x, 16.0), Vector2(x, PANEL_SIZE.y - 12.0), Color(COLOR_PANEL_EDGE, 0.6), 1.0)
 	if hero == null:
 		return
 	_draw_portrait(canvas)
 	_draw_stats(canvas)
-	_draw_resource_bar(canvas, Rect2(BARS_X, HEALTH_BAR_Y, BARS_RIGHT - BARS_X, 15.0), COLOR_HEALTH,
+	var bar_x := ABILITY_AREA_X
+	var bar_width := ABILITY_AREA_WIDTH
+	_draw_resource_bar(canvas, Rect2(bar_x, HEALTH_BAR_Y, bar_width, HEALTH_BAR_HEIGHT), COLOR_HEALTH,
 			hero.health, hero.get_max_health(), hero.get_health_regen())
-	_draw_resource_bar(canvas, Rect2(BARS_X, MANA_BAR_Y, BARS_RIGHT - BARS_X, 13.0), COLOR_MANA,
+	_draw_resource_bar(canvas, Rect2(bar_x, MANA_BAR_Y, bar_width, MANA_BAR_HEIGHT), COLOR_MANA,
 			hero.mana, hero.get_max_mana(), hero.get_mana_regen())
+	for i in Hero.INVENTORY_SIZE:
+		var slot := _item_slots[i]
+		draw_socket(canvas, Rect2(slot.position, slot.size))
 
 
 func _draw_portrait(canvas: Control) -> void:
 	var rect := PORTRAIT_RECT
+	draw_socket(canvas, rect)
 	# Фон — градиент цвета героя сверху вниз в темноту, поверх — живая модель.
 	var tint := _get_portrait_color()
 	var top := tint.darkened(0.45)
@@ -481,31 +560,35 @@ func _draw_portrait(canvas: Control) -> void:
 	if _portrait != null:
 		# Мёртвый — серый.
 		canvas.draw_texture_rect(_portrait.get_display_texture(), rect, false,
-				Color(0.85, 0.85, 0.85) if hero.is_dead else Color.WHITE)
+				Color(0.6, 0.6, 0.6) if hero.is_dead else Color.WHITE)
 	else:
 		_draw_star_portrait(canvas, rect)
+	canvas.draw_rect(rect, COLOR_TRIM.darkened(0.2), false, 1.5)
 
 	# Имя сверху — на тёмной плашке, чтобы читалось поверх картинки.
-	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 20.0)), Color(0, 0, 0, 0.55))
-	_text_centered_on(canvas, hero.unit_name, Vector2(rect.get_center().x, rect.position.y + 13.0), 11, COLOR_TEXT)
+	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 20.0)), Color(0, 0, 0, 0.6))
+	_text_centered_on(canvas, hero.unit_name.to_upper(), Vector2(rect.get_center().x, rect.position.y + 14.0), 11,
+			COLOR_TEXT, _title_font)
 
-	# Опыт — полоса по низу портрета, уровень — кружок в углу.
-	var xp_rect := Rect2(rect.position.x, rect.end.y - 6.0, rect.size.x, 6.0)
-	canvas.draw_rect(xp_rect, Color(0, 0, 0, 0.7))
-	canvas.draw_rect(Rect2(xp_rect.position, Vector2(xp_rect.size.x * hero.get_level_progress(), xp_rect.size.y)), COLOR_XP)
-	var level_center := Vector2(rect.end.x - 14.0, rect.end.y - 18.0)
-	canvas.draw_circle(level_center, 13.0, Color(0.08, 0.08, 0.1))
-	canvas.draw_arc(level_center, 13.0, 0.0, TAU, 24, COLOR_XP, 2.0)
-	_text_centered_on(canvas, str(hero.level), level_center + Vector2(0, 5), 14, COLOR_TEXT)
+	# Уровень — кружок в правом нижнем углу, кольцо вокруг — опыт до следующего уровня.
+	var level_center := Vector2(rect.end.x - 6.0, rect.end.y - 6.0)
+	canvas.draw_circle(level_center, 17.0, Color(0.06, 0.06, 0.08))
+	canvas.draw_arc(level_center, 15.5, 0.0, TAU, 32, Color(0.2, 0.2, 0.2), 3.0, true)
+	var progress := hero.get_level_progress()
+	if progress > 0.0:
+		canvas.draw_arc(level_center, 15.5, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, COLOR_XP, 3.0, true)
+	_text_centered_on(canvas, str(hero.level), level_center + Vector2(0, 5.5), 16, COLOR_TEXT)
 	if hero.skill_points > 0:
-		var points_center := Vector2(rect.position.x + 14.0, rect.end.y - 18.0)
-		canvas.draw_circle(points_center, 11.0, COLOR_LEARN)
-		_text_centered_on(canvas, "+%d" % hero.skill_points, points_center + Vector2(0, 4), 11, Color.BLACK)
+		var points_center := Vector2(rect.position.x + 6.0, rect.end.y - 6.0)
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+		canvas.draw_circle(points_center, 13.0 + pulse, COLOR_LEARN)
+		_text_centered_on(canvas, "+%d" % hero.skill_points, points_center + Vector2(0, 4.5), 12, Color.BLACK)
 
 	# Смерть — затемнение и отсчёт до возрождения.
 	if hero.is_dead:
-		canvas.draw_rect(rect, Color(0, 0, 0, 0.55))
-		_text_centered_on(canvas, str(ceili(hero.respawn_time_left)), rect.get_center() + Vector2(0, 12), 34, COLOR_MESSAGE)
+		canvas.draw_rect(rect, Color(0, 0, 0, 0.5))
+		_draw_text_centered(canvas, _font, str(ceili(hero.respawn_time_left)), rect.get_center() + Vector2(0, 12), 36,
+				COLOR_MESSAGE)
 
 
 ## Запасной портрет, пока у героя нет картинки: пятиконечная звезда цвета героя.
@@ -521,16 +604,12 @@ func _draw_star_portrait(canvas: Control, rect: Rect2) -> void:
 		star.append(center + Vector2(cos(angle), sin(angle)) * radius)
 	canvas.draw_colored_polygon(star, color)
 	canvas.draw_polyline(star + PackedVector2Array([star[0]]), color.darkened(0.35), 1.5)
-	if not hero.is_dead:
-		canvas.draw_circle(center + Vector2(-6, -6), 3.0, Color.WHITE)
-		canvas.draw_circle(center + Vector2(6, -6), 3.0, Color.WHITE)
-		canvas.draw_circle(center + Vector2(-6, -6), 1.5, Color.BLACK)
-		canvas.draw_circle(center + Vector2(6, -6), 1.5, Color.BLACK)
 
 
+## Характеристики (урон, броня, скорость) и три атрибута с отметкой основного.
 func _draw_stats(canvas: Control) -> void:
 	var x := STATS_X
-	var y := 24.0
+	var y := 30.0
 	var damage := "%d–%d" % [roundi(hero.get_damage_min()), roundi(hero.get_damage_max())]
 	var rows := [
 		["Урон", damage],
@@ -538,70 +617,77 @@ func _draw_stats(canvas: Control) -> void:
 		["Скорость", "%d" % roundi(hero.get_move_speed() * 100.0)],
 	]
 	for row in rows:
-		canvas.draw_string(_font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COLOR_DIM)
-		canvas.draw_string(_font, Vector2(x + 58.0, y), row[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COLOR_TEXT)
-		y += 17.0
+		canvas.draw_string(_font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COLOR_DIM)
+		canvas.draw_string(_font, Vector2(x, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, STATS_WIDTH, 13, COLOR_TEXT)
+		y += 20.0
 	y += 4.0
-	var attributes := [
-		["СИЛ", hero.get_strength(), Color(0.95, 0.40, 0.35), Hero.Attribute.STRENGTH],
-		["ЛОВ", hero.get_agility(), Color(0.40, 0.90, 0.40), Hero.Attribute.AGILITY],
-		["ИНТ", hero.get_intelligence(), Color(0.40, 0.70, 1.0), Hero.Attribute.INTELLIGENCE],
-	]
-	var ax := x
-	for attribute in attributes:
-		var is_primary: bool = attribute[3] == hero.primary_attribute
+	canvas.draw_line(Vector2(x, y - 12.0), Vector2(x + STATS_WIDTH, y - 12.0), Color(COLOR_PANEL_EDGE, 0.6), 1.0)
+	var values := [hero.get_strength(), hero.get_agility(), hero.get_intelligence()]
+	var attributes := [Hero.Attribute.STRENGTH, Hero.Attribute.AGILITY, Hero.Attribute.INTELLIGENCE]
+	var cell := STATS_WIDTH / 3.0
+	for i in 3:
+		var cell_rect := Rect2(x + i * cell, y - 2.0, cell - 4.0, 44.0)
+		var is_primary: bool = attributes[i] == hero.primary_attribute
 		if is_primary:
-			canvas.draw_rect(Rect2(ax - 2.0, y - 11.0, 38.0, 30.0), Color(1, 1, 1, 0.08))
-		canvas.draw_string(_font, Vector2(ax, y), attribute[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, attribute[2])
-		canvas.draw_string(_font, Vector2(ax, y + 15.0), str(floori(attribute[1])), HORIZONTAL_ALIGNMENT_LEFT, -1, 13,
-				COLOR_TEXT)
-		ax += 40.0
+			canvas.draw_rect(cell_rect, Color(1, 1, 1, 0.07))
+			canvas.draw_rect(cell_rect, Color(ATTRIBUTE_COLORS[i], 0.5), false, 1.0)
+		var dot := Vector2(cell_rect.get_center().x, y + 10.0)
+		canvas.draw_circle(dot, 6.0, (ATTRIBUTE_COLORS[i] as Color).darkened(0.4))
+		canvas.draw_circle(dot, 4.0, ATTRIBUTE_COLORS[i])
+		_text_centered_on(canvas, str(floori(values[i])), Vector2(dot.x, y + 34.0), 15,
+				COLOR_TEXT if is_primary else Color(0.8, 0.8, 0.78))
 
 
-## Золото в правом нижнем углу (потом рядом встанет магазин).
+## Золото в правом нижнем углу; над ним — кнопки магазина и курьера.
 func _draw_gold_box() -> void:
 	var screen := get_viewport_rect().size
 	var rect := Rect2(screen - GOLD_BOX_SIZE - Vector2(CORNER_MARGIN, CORNER_MARGIN), GOLD_BOX_SIZE)
-	draw_rect(rect, COLOR_PANEL)
-	draw_rect(rect, COLOR_PANEL_EDGE, false, 1.0)
-	var coin := Vector2(rect.position.x + 22.0, rect.get_center().y)
-	draw_circle(coin, 10.0, COLOR_GOLD)
-	draw_circle(coin, 6.0, COLOR_GOLD.darkened(0.25))
-	draw_string(_font, Vector2(rect.position.x + 42.0, rect.get_center().y + 8.0), str(hero.gold),
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 22, COLOR_GOLD)
+	draw_plate(self, rect, 8.0, 0.0)
+	var coin := Vector2(rect.position.x + 24.0, rect.get_center().y + 1.0)
+	draw_circle(coin, 11.0, COLOR_GOLD.darkened(0.35))
+	draw_circle(coin, 9.0, COLOR_GOLD)
+	draw_circle(coin, 5.5, COLOR_GOLD.darkened(0.2))
+	draw_string(_font, Vector2(rect.position.x + 46.0, rect.get_center().y + 9.0), str(hero.gold),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COLOR_GOLD)
 
 
-## Счёт игрока в левом верхнем углу: убийства/смерти и добитые/денаи.
+## Счёт игрока в левом верхнем углу: убийства / смерти и добито / денаи.
 func _draw_score_box() -> void:
 	var rect := Rect2(Vector2(CORNER_MARGIN, CORNER_MARGIN), SCORE_BOX_SIZE)
-	draw_rect(rect, COLOR_PANEL)
-	draw_rect(rect, COLOR_PANEL_EDGE, false, 1.0)
-	var rows := [
-		["Убийства / смерти", "%d / %d" % [hero.kills, hero.deaths]],
-		["Добито / денаи", "%d / %d" % [hero.last_hits, hero.denies]],
+	draw_plate(self, rect, 0.0, 8.0, false, true)
+	var columns := [
+		["УБИЙСТВА", "%d / %d" % [hero.kills, hero.deaths], "смерти"],
+		["ДОБИТО", "%d / %d" % [hero.last_hits, hero.denies], "денаи"],
 	]
-	var y := rect.position.y + 20.0
-	for row in rows:
-		draw_string(_font, Vector2(rect.position.x + 10.0, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 11, COLOR_DIM)
-		draw_string(_font, Vector2(rect.position.x + 10.0, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT,
-				rect.size.x - 20.0, 14, COLOR_TEXT)
-		y += 21.0
+	var cell := rect.size.x / columns.size()
+	for i in columns.size():
+		var center_x := rect.position.x + cell * (i + 0.5)
+		_text_centered_on(self, columns[i][0], Vector2(center_x, rect.position.y + 17.0), 10, COLOR_XP, _title_font)
+		_text_centered_on(self, columns[i][1], Vector2(center_x, rect.position.y + 39.0), 17, COLOR_TEXT)
+		_text_centered_on(self, columns[i][2], Vector2(center_x, rect.position.y + 51.0), 9, COLOR_DIM)
+	draw_line(Vector2(rect.position.x + cell, rect.position.y + 10.0), Vector2(rect.position.x + cell, rect.end.y - 10.0),
+			Color(COLOR_PANEL_EDGE, 0.7), 1.0)
 
 
 func _draw_resource_bar(canvas: Control, rect: Rect2, color: Color, value: float, max_value: float,
 		regen: float) -> void:
-	canvas.draw_rect(rect, Color(0, 0, 0, 0.75))
+	canvas.draw_rect(rect.grow(1.0), Color(0, 0, 0, 0.8))
+	canvas.draw_rect(rect, color.darkened(0.8))
 	if max_value > 0.0:
 		var fraction := clampf(value / max_value, 0.0, 1.0)
-		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y)), color)
-		canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y * 0.35)), Color(1, 1, 1, 0.15))
-	var size := 11 if rect.size.y >= 14.0 else 10
+		var fill := Rect2(rect.position, Vector2(rect.size.x * fraction, rect.size.y))
+		canvas.draw_polygon(PackedVector2Array([fill.position, Vector2(fill.end.x, fill.position.y), fill.end,
+				Vector2(fill.position.x, fill.end.y)]),
+				PackedColorArray([color.lightened(0.15), color.lightened(0.15), color.darkened(0.25), color.darkened(0.25)]))
+		canvas.draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1.0)), Color(1, 1, 1, 0.25))
+	canvas.draw_rect(rect.grow(1.0), COLOR_PANEL_EDGE.darkened(0.2), false, 1.0)
+	var size := 12 if rect.size.y >= 16.0 else 10
 	var baseline := rect.position.y + rect.size.y * 0.5 + (_font.get_ascent(size) - _font.get_descent(size)) * 0.5
-	_text_centered_on(canvas, "%d / %d" % [floori(value), roundi(max_value)], Vector2(rect.get_center().x, baseline),
+	_draw_text_centered(canvas, _font, "%d / %d" % [floori(value), roundi(max_value)], Vector2(rect.get_center().x, baseline),
 			size, Color.WHITE)
 	if regen > 0.0:
-		canvas.draw_string(_font, Vector2(rect.end.x - 46.0, baseline), "+%.1f" % regen, HORIZONTAL_ALIGNMENT_RIGHT,
-				42.0, size, Color(1, 1, 1, 0.8))
+		canvas.draw_string(_font, Vector2(rect.end.x - 50.0, baseline), "+%.1f" % regen, HORIZONTAL_ALIGNMENT_RIGHT,
+				46.0, size - 1, Color(1, 1, 1, 0.75))
 
 
 # --- Помощники ----------------------------------------------------------------------------
@@ -658,10 +744,22 @@ func _text_centered(text: String, baseline_center: Vector2, size: int, color: Co
 	_text_centered_on(self, text, baseline_center, size, color)
 
 
-func _text_centered_on(canvas: CanvasItem, text: String, baseline_center: Vector2, size: int, color: Color) -> void:
-	var width := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	canvas.draw_string(_font, Vector2(baseline_center.x - width * 0.5, baseline_center.y), text,
+func _text_centered_on(canvas: CanvasItem, text: String, baseline_center: Vector2, size: int, color: Color,
+		font: Font = null) -> void:
+	var used := font if font != null else _font
+	var width := used.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	canvas.draw_string(used, Vector2(baseline_center.x - width * 0.5, baseline_center.y), text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+## Число штук в правом нижнем углу значка (заряды расходника).
+static func _draw_count(canvas: CanvasItem, font: Font, rect: Rect2, count: int, font_size: int) -> void:
+	var text := str(count)
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	canvas.draw_rect(Rect2(rect.end.x - width - 5.0, rect.end.y - font_size - 3.0, width + 4.0, font_size + 2.0),
+			Color(0, 0, 0, 0.75))
+	canvas.draw_string(font, Vector2(rect.end.x - width - 3.0, rect.end.y - 3.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1,
+			font_size, Color.WHITE)
 
 
 # --- Значок способности -------------------------------------------------------------------
@@ -689,6 +787,7 @@ class AbilitySlot extends Control:
 		var font := hud._font
 		var rect := Rect2(Vector2.ZERO, size)
 		var learned := ability.is_learned()
+		HeroHud.draw_socket(self, rect)
 
 		# Значок: цвет способности, у неизученной — тёмный.
 		if ability.icon != null:
@@ -725,6 +824,8 @@ class AbilitySlot extends Control:
 		# Рамка: выбирается цель — яркая, пассивная — тонкая, обычная — средняя.
 		var border := HeroHud.COLOR_PANEL_EDGE.lightened(0.2)
 		var width := 2.0
+		if ability.is_ultimate:
+			border = HeroHud.COLOR_TRIM
 		if hud.controller != null and hud.controller.targeting_ability == ability_index:
 			border = Color(0.4, 0.85, 1.0)
 			width = 3.0
@@ -820,21 +921,17 @@ class ItemSlot extends Control:
 			return
 		var rect := Rect2(Vector2.ZERO, size)
 		var item := hero.get_item(slot)
-		if item == null:
-			draw_rect(rect, Color(0.03, 0.03, 0.04, 0.9))
-			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.darkened(0.3), false, 1.0)
-		else:
+		# Пустой слот — только «гнездо», его рисует панель.
+		if item != null:
 			item.draw_icon(self, rect)
 			if item.is_on_cooldown():
 				draw_rect(Rect2(0, 0, size.x, size.y * item.get_cooldown_fraction()), Color(0, 0, 0, 0.6))
 			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.lightened(0.2), false, 1.5)
+			if item.is_on_cooldown():
+				HeroHud._draw_text_centered(self, hud._font, str(ceili(item.cooldown_left)),
+						rect.get_center() + Vector2(0, 7), 18, Color.WHITE)
 			if item.is_consumable:
-				var text := str(item.charges)
-				var font := hud._font
-				var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-				draw_rect(Rect2(size.x - width - 5, size.y - 14, width + 4, 13), Color(0, 0, 0, 0.7))
-				draw_string(font, Vector2(size.x - width - 3, size.y - 4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 11,
-						Color.WHITE)
+				HeroHud._draw_count(self, hud._font, rect, item.charges, 11)
 		# Клавиша — в левом верхнем углу.
 		var key_text := item_key()
 		var key_width := maxf(12.0, hud._font.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 5.0)
