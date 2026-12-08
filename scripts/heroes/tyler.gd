@@ -21,6 +21,10 @@ extends Hero
 const PORTRAIT := preload("res://assets/heroes/tyler/portrait.png")
 
 const MODEL := preload("res://assets/heroes/tyler/tyler.glb")
+const ICON_BREPSI := preload("res://assets/heroes/tyler/brepsi.png")
+const ICON_NITROGLYCERIN := preload("res://assets/heroes/tyler/nitroglycerin.png")
+const ICON_SOAP := preload("res://assets/heroes/tyler/soap.png")
+const ICON_FIGHT_CLUB := preload("res://assets/heroes/tyler/fight_club.png")
 const BREPSI_COLOR := Color(0.15, 0.35, 0.85)
 const NITRO_COLOR := Color(0.85, 0.42, 0.12)
 const SOAP_COLOR := Color(0.96, 0.78, 0.82)
@@ -98,6 +102,7 @@ class Brepsi extends Ability:
 		id = &"brepsi"
 		display_name = "Брепси"
 		icon_color = BREPSI_COLOR
+		icon = ICON_BREPSI
 		target_type = TargetType.UNIT
 		target_team = TargetTeam.ALLY
 		cast_ranges = [6.0]
@@ -133,6 +138,7 @@ class Nitroglycerin extends Ability:
 		id = &"nitroglycerin"
 		display_name = "Нитроглицерин"
 		icon_color = NITRO_COLOR
+		icon = ICON_NITROGLYCERIN
 		target_type = TargetType.POINT
 		cast_ranges = [6.0]
 		cast_point = 0.3
@@ -297,6 +303,7 @@ class Soap extends Ability:
 	func _init() -> void:
 		id = &"soap"
 		icon_color = SOAP_COLOR
+		icon = ICON_SOAP
 		target_type = TargetType.UNIT
 		target_team = TargetTeam.ENEMY
 		cast_ranges = [4.0]
@@ -369,6 +376,7 @@ class FightClubCall extends Ability:
 		id = &"fight_club"
 		display_name = "Бойцовский клуб"
 		icon_color = Color(0.62, 0.16, 0.2)
+		icon = ICON_FIGHT_CLUB
 		is_ultimate = true
 		max_level = ULTIMATE_MAX_LEVEL
 		target_type = TargetType.UNIT
