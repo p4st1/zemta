@@ -11,6 +11,9 @@ extends Node3D
 ##                          (ПКМ или Esc — отмена; двойное нажатие — на себя)
 ##   Ctrl + Q/W/E/R       — изучить способность
 ##   Пробел               — камера к герою (см. CameraRig)
+##   ЛКМ по юниту         — выбрать его: башню, врага, союзника, крипа — интерфейс
+##                          покажет его (приказы по-прежнему получает свой герой)
+##   ЛКМ по земле / Esc   — снова выбран свой герой
 ##
 ## Читы для проверки (пока CHEATS_ENABLED):
 ##   =                    — +1 уровень героя (Shift + = — сразу 25-й)
@@ -22,6 +25,8 @@ extends Node3D
 signal message(text: String)
 ## Режим выбора цели изменился (для курсора/подсказок в интерфейсе).
 signal targeting_changed(ability_index: int)
+## Выбран другой юнит (свой герой — тоже выбор): его показывает интерфейс.
+signal selection_changed(unit: Unit)
 
 enum Targeting { NONE, ABILITY, ATTACK, ITEM }
 
@@ -43,6 +48,8 @@ var hero: Hero = null
 var camera_rig: CameraRig = null
 ## Юнит под курсором (обновляется каждый кадр).
 var hovered_unit: Unit = null
+## Выбранный юнит (ЛКМ): его показывает нижняя панель. По умолчанию — свой герой.
+var selected_unit: Unit = null
 
 var targeting: Targeting = Targeting.NONE
 var targeting_ability := -1
@@ -58,6 +65,8 @@ var _last_item_time := -10.0
 
 var _range_ring: MeshInstance3D = null
 var _aoe_ring: MeshInstance3D = null
+## Кольцо под выбранным чужим юнитом.
+var _selection_ring: MeshInstance3D = null
 
 
 func setup(p_hero: Hero, p_camera_rig: CameraRig) -> void:
@@ -66,11 +75,14 @@ func setup(p_hero: Hero, p_camera_rig: CameraRig) -> void:
 	hero.is_player = true
 	hero.cast_failed.connect(func(_ability: Ability, reason: String) -> void: message.emit(reason))
 	camera_rig.follow_target = hero
+	selected_unit = hero
 
 
 func _ready() -> void:
 	_range_ring = _make_ring(Color(0.4, 0.8, 1.0, 0.5))
 	_aoe_ring = _make_ring(Color(1.0, 0.6, 0.2, 0.6))
+	_selection_ring = _make_ring(Color.WHITE)
+	(_selection_ring.mesh as TorusMesh).inner_radius = 0.9
 
 
 func _process(delta: float) -> void:
@@ -84,6 +96,7 @@ func _process(delta: float) -> void:
 			_hold_move_timer = HOLD_MOVE_INTERVAL
 			_issue_smart_order(get_viewport().get_mouse_position(), false)
 
+	_update_selection()
 	_update_indicators()
 
 
@@ -119,6 +132,10 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 					_confirm_attack_target(event.position)
 				Targeting.ITEM:
 					_confirm_item_target(event.position)
+				Targeting.NONE:
+					# Просто клик: выбрать юнит под курсором (по земле — снова свой герой).
+					var unit := pick_unit(event.position)
+					select_unit(unit if unit != null else hero)
 
 
 ## ПКМ: по врагу (или своему крипу на добивание) — атака, иначе — идти.
@@ -226,10 +243,14 @@ func _handle_key(event: InputEventKey) -> void:
 			return
 	match key:
 		KEY_ESCAPE:
-			# Esc без выбора цели — не наш: его ловит меню паузы (MatchOverlay).
+			# Esc без выбора цели: сначала снимает выбор чужого юнита, а дальше — не наш:
+			# его ловит меню паузы (MatchOverlay).
 			if targeting == Targeting.NONE:
-				return
-			cancel_targeting()
+				if selected_unit == hero:
+					return
+				select_unit(hero)
+			else:
+				cancel_targeting()
 		KEY_EQUAL when CHEATS_ENABLED:
 			cheat_level_up(Hero.MAX_LEVEL if event.shift_pressed else hero.level + 1)
 		KEY_MINUS when CHEATS_ENABLED:
@@ -330,6 +351,43 @@ func cancel_targeting() -> void:
 	targeting_item = -1
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	targeting_changed.emit(-1)
+
+
+# --- Выбранный юнит ---------------------------------------------------------------------
+
+## Выбрать юнит для показа в интерфейсе (null — свой герой).
+func select_unit(unit: Unit) -> void:
+	if unit == null or not is_instance_valid(unit):
+		unit = hero
+	if unit == selected_unit:
+		return
+	selected_unit = unit
+	selection_changed.emit(unit)
+
+
+## Выбранный юнит пропал (снесённая башня, убитый крип) — снова свой герой. Погибший
+## герой остаётся выбранным: он возродится. Под чужим выбранным — кольцо цвета отношения.
+func _update_selection() -> void:
+	if selected_unit != hero and (not is_instance_valid(selected_unit)
+			or selected_unit.is_dead and not selected_unit is Hero):
+		select_unit(hero)
+	var shown := selected_unit != hero and not selected_unit.is_dead and selected_unit.is_visible_in_tree()
+	_selection_ring.visible = shown
+	if not shown:
+		return
+	_selection_ring.global_position = selected_unit.global_position + Vector3(0.0, 0.12, 0.0)
+	_selection_ring.scale = Vector3.ONE * maxf(selected_unit.collision_radius * 1.25, 0.6)
+	var color := relation_color(selected_unit)
+	(_selection_ring.material_override as StandardMaterial3D).albedo_color = Color(color, 0.85)
+
+
+## Цвет отношения к юниту: враг — красный, союзник — зелёный, нейтральный — жёлтый.
+func relation_color(unit: Unit) -> Color:
+	if unit.team == hero.team:
+		return Color(0.35, 0.9, 0.35)
+	if hero.is_enemy_of(unit):
+		return Color(0.95, 0.3, 0.25)
+	return Color(0.95, 0.8, 0.3)
 
 
 # --- Выбор юнита под курсором -----------------------------------------------------------

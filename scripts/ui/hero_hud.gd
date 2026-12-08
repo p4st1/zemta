@@ -79,6 +79,9 @@ const COLOR_ENEMY_HEALTH := Color(0.80, 0.25, 0.22)
 
 var hero: Hero = null
 var controller: PlayerController = null
+## Кого показывает нижняя панель: выбранный юнит (PlayerController.selected_unit).
+## Обычно — свой герой; чужой — только смотреть: способности и предметы не нажимаются.
+var shown: Unit = null
 
 var _font: Font = null
 ## Заголовочный шрифт (как в меню): имена, подписи разделов.
@@ -105,6 +108,8 @@ var _message_time := 0.0
 func setup(p_hero: Hero, p_controller: PlayerController) -> void:
 	hero = p_hero
 	controller = p_controller
+	shown = hero
+	controller.selection_changed.connect(_on_selection_changed)
 	if _portrait == null:
 		_portrait = HeroPortrait.new()
 		_portrait.name = "Portrait"
@@ -138,6 +143,7 @@ func _ready() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.size = PANEL_SIZE
 	_panel.draw.connect(_draw_panel)
+	_panel.gui_input.connect(_on_panel_input)
 	add_child(_panel)
 
 	for i in 5:
@@ -174,6 +180,30 @@ static func ability_key(index: int) -> String:
 	return Settings.key_name(PlayerController.ABILITY_ACTIONS[index])
 
 
+## Показанный герой (или null, если выбрана башня, крип и т.п.).
+func shown_hero() -> Hero:
+	return shown as Hero
+
+
+## Показан ли свой герой (а не чужой выбранный юнит).
+func is_own_shown() -> bool:
+	return shown == hero
+
+
+func _on_selection_changed(unit: Unit) -> void:
+	shown = unit
+	_hovered_slot = -1
+	_hovered_item = -1
+
+
+## Клик по портрету, пока выбран чужой юнит, — снова свой герой.
+func _on_panel_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
+			and not is_own_shown() and PORTRAIT_RECT.has_point(event.position) and controller != null:
+		controller.select_unit(hero)
+		_panel.accept_event()
+
+
 func show_message(text: String) -> void:
 	if text.is_empty():
 		return
@@ -183,6 +213,8 @@ func show_message(text: String) -> void:
 
 func _process(delta: float) -> void:
 	_message_time = maxf(0.0, _message_time - delta)
+	if not is_instance_valid(shown):
+		shown = hero
 	_sync_mini_portraits()
 	var screen := get_viewport_rect().size
 	_panel.position = Vector2(roundf((screen.x - PANEL_SIZE.x) * 0.5), screen.y - PANEL_SIZE.y)
@@ -191,6 +223,7 @@ func _process(delta: float) -> void:
 	for slot in _slots:
 		slot.queue_redraw()
 	for item_slot in _item_slots:
+		item_slot.visible = shown_hero() != null
 		item_slot.queue_redraw()
 	queue_redraw()
 
@@ -200,7 +233,7 @@ func _process(delta: float) -> void:
 func _layout_slots() -> void:
 	var count := 0
 	for slot in _slots:
-		slot.visible = hero != null and hero.get_ability(slot.ability_index) != null
+		slot.visible = shown_hero() != null and shown_hero().get_ability(slot.ability_index) != null
 		if slot.visible:
 			count += 1
 	var width := count * SLOT_SIZE + maxi(count - 1, 0) * SLOT_GAP
@@ -213,13 +246,13 @@ func _layout_slots() -> void:
 
 ## Клик по слоту предмета (из ItemSlot).
 func on_item_clicked(slot: int) -> void:
-	if controller != null:
+	if controller != null and is_own_shown():
 		controller.use_item(slot)
 
 
 ## Нажатие на значок способности (из AbilitySlot).
 func on_slot_clicked(index: int, learn: bool) -> void:
-	if hero == null:
+	if hero == null or not is_own_shown():
 		return
 	if learn:
 		if hero.learn_ability(index):
@@ -282,10 +315,13 @@ func _draw() -> void:
 	_draw_gold_box()
 	_draw_score_box()
 	_draw_message()
+	var viewed := shown_hero()
+	if viewed == null:
+		return
 	if _hovered_slot >= 0:
-		_draw_tooltip(hero.get_ability(_hovered_slot), _slots[_hovered_slot])
-	elif _hovered_item >= 0 and hero.get_item(_hovered_item) != null:
-		_draw_item_tooltip(hero.get_item(_hovered_item), _item_slots[_hovered_item])
+		_draw_tooltip(viewed.get_ability(_hovered_slot), _slots[_hovered_slot])
+	elif _hovered_item >= 0 and viewed.get_item(_hovered_item) != null:
+		_draw_item_tooltip(viewed.get_item(_hovered_item), _item_slots[_hovered_item])
 
 
 func _draw_top_bar() -> void:
@@ -410,7 +446,7 @@ func _sync_mini_portraits() -> void:
 func _draw_buffs() -> void:
 	var x := _panel.position.x + PORTRAIT_RECT.position.x
 	var y := _panel.position.y - BUFF_SIZE - 8.0
-	for modifier: Modifier in hero.modifiers:
+	for modifier: Modifier in shown.modifiers:
 		if modifier.display_name.is_empty():
 			continue
 		var rect := Rect2(x, y, BUFF_SIZE, BUFF_SIZE)
@@ -480,7 +516,7 @@ func _draw_tooltip(ability: Ability, slot: Control) -> void:
 	if not ability.is_passive():
 		lines.append(["Мана: %s    Перезарядка: %s с" % [_levels_text(ability.mana_costs, ability.max_level),
 				_levels_text(ability.cooldowns, ability.max_level)], 11, Color(0.6, 0.75, 1.0)])
-	if hero.can_learn(_slots.find(slot)):
+	if is_own_shown() and hero.can_learn(_slots.find(slot)):
 		lines.append(["Ctrl + %s — изучить" % ability_key(_slots.find(slot)), 11, COLOR_LEARN])
 	_draw_tooltip_box(ability.display_name, lines, slot)
 
@@ -495,6 +531,8 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 		lines.append(["Перезарядка: %s с" % Ability._format_number(item.get_cooldown()), 11, Color(0.6, 0.75, 1.0)])
 	if item.is_passive():
 		lines.append(["Работает сам, пока лежит в сумке", 11, COLOR_DIM])
+	elif not is_own_shown():
+		pass
 	elif item.target_type == Ability.TargetType.POINT:
 		lines.append(["Клавиша %s или клик, затем точка на земле или мини-карте" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	else:
@@ -537,16 +575,21 @@ func _draw_panel() -> void:
 	# Тонкие разделители между частями панели.
 	for x in [STATS_X - 8.0, ABILITY_AREA_X - 8.0, ITEMS_X - 10.0]:
 		canvas.draw_line(Vector2(x, 16.0), Vector2(x, PANEL_SIZE.y - 12.0), Color(COLOR_PANEL_EDGE, 0.6), 1.0)
-	if hero == null:
+	if hero == null or shown == null:
 		return
 	_draw_portrait(canvas)
 	_draw_stats(canvas)
 	var bar_x := ABILITY_AREA_X
 	var bar_width := ABILITY_AREA_WIDTH
-	_draw_resource_bar(canvas, Rect2(bar_x, HEALTH_BAR_Y, bar_width, HEALTH_BAR_HEIGHT), COLOR_HEALTH,
-			hero.health, hero.get_max_health(), hero.get_health_regen())
-	_draw_resource_bar(canvas, Rect2(bar_x, MANA_BAR_Y, bar_width, MANA_BAR_HEIGHT), COLOR_MANA,
-			hero.mana, hero.get_max_mana(), hero.get_mana_regen())
+	var health_color := COLOR_HEALTH if shown.team == hero.team else COLOR_ENEMY_HEALTH
+	_draw_resource_bar(canvas, Rect2(bar_x, HEALTH_BAR_Y, bar_width, HEALTH_BAR_HEIGHT), health_color,
+			shown.health, shown.get_max_health(), shown.get_health_regen())
+	if shown.get_max_mana() > 0.0:
+		_draw_resource_bar(canvas, Rect2(bar_x, MANA_BAR_Y, bar_width, MANA_BAR_HEIGHT), COLOR_MANA,
+				shown.mana, shown.get_max_mana(), shown.get_mana_regen())
+	if shown_hero() == null:
+		_draw_unit_notes(canvas)
+		return
 	for i in Hero.INVENTORY_SIZE:
 		var slot := _item_slots[i]
 		draw_socket(canvas, Rect2(slot.position, slot.size))
@@ -554,51 +597,120 @@ func _draw_panel() -> void:
 
 func _draw_portrait(canvas: Control) -> void:
 	var rect := PORTRAIT_RECT
+	var viewed := shown_hero()
 	draw_socket(canvas, rect)
 	# Фон — градиент цвета героя сверху вниз в темноту, поверх — живая модель.
-	var tint := _get_portrait_color()
+	var tint := _portrait_color_of(viewed) if viewed != null else _team_color(shown.team)
 	var top := tint.darkened(0.45)
 	var bottom := Color(0.05, 0.05, 0.07)
 	canvas.draw_polygon(PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end,
 			Vector2(rect.position.x, rect.end.y)]), PackedColorArray([top, top, bottom, bottom]))
-	if _portrait != null:
+	var portrait: HeroPortrait = null
+	if viewed != null:
+		portrait = _portrait if viewed == hero else _mini_portraits.get(viewed)
+	if portrait != null:
 		# Мёртвый — серый.
-		canvas.draw_texture_rect(_portrait.get_display_texture(), rect, false,
-				Color(0.6, 0.6, 0.6) if hero.is_dead else Color.WHITE)
-	else:
+		canvas.draw_texture_rect(portrait.get_display_texture(), rect, false,
+				Color(0.6, 0.6, 0.6) if shown.is_dead else Color.WHITE)
+	elif viewed != null:
 		_draw_star_portrait(canvas, rect)
-	canvas.draw_rect(rect, COLOR_TRIM.darkened(0.2), false, 1.5)
+	else:
+		_draw_unit_emblem(canvas, rect)
+	# Чужой юнит — рамка цвета отношения (союзник / враг), свой герой — золотая.
+	var edge := COLOR_TRIM.darkened(0.2)
+	if not is_own_shown() and controller != null:
+		edge = controller.relation_color(shown)
+	canvas.draw_rect(rect, edge, false, 1.5 if is_own_shown() else 2.5)
 
 	# Имя сверху — на тёмной плашке, чтобы читалось поверх картинки.
 	canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x, 20.0)), Color(0, 0, 0, 0.6))
-	_text_centered_on(canvas, hero.unit_name.to_upper(), Vector2(rect.get_center().x, rect.position.y + 14.0), 11,
+	var title := shown.unit_name.to_upper()
+	var title_size := 11
+	while title_size > 8 and _title_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > rect.size.x - 8.0:
+		title_size -= 1
+	_text_centered_on(canvas, title, Vector2(rect.get_center().x, rect.position.y + 14.0), title_size,
 			COLOR_TEXT, _title_font)
+	if not is_own_shown():
+		# Подсказка, как вернуться к своему герою.
+		# У героев справа внизу кружок уровня — подсказка левее него.
+		var hint_width := rect.size.x - (26.0 if viewed != null else 0.0)
+		canvas.draw_rect(Rect2(rect.position.x, rect.end.y - 18.0, hint_width, 18.0), Color(0, 0, 0, 0.6))
+		_text_centered_on(canvas, "клик — свой герой", Vector2(rect.position.x + hint_width * 0.5, rect.end.y - 5.0), 10,
+				COLOR_DIM)
+	if viewed == null:
+		return
 
 	# Уровень — кружок в правом нижнем углу, кольцо вокруг — опыт до следующего уровня.
 	var level_center := Vector2(rect.end.x - 6.0, rect.end.y - 6.0)
 	canvas.draw_circle(level_center, 17.0, Color(0.06, 0.06, 0.08))
 	canvas.draw_arc(level_center, 15.5, 0.0, TAU, 32, Color(0.2, 0.2, 0.2), 3.0, true)
-	var progress := hero.get_level_progress()
+	var progress := viewed.get_level_progress()
 	if progress > 0.0:
 		canvas.draw_arc(level_center, 15.5, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, COLOR_XP, 3.0, true)
-	_text_centered_on(canvas, str(hero.level), level_center + Vector2(0, 5.5), 16, COLOR_TEXT, _numbers_font)
-	if hero.skill_points > 0:
+	_text_centered_on(canvas, str(viewed.level), level_center + Vector2(0, 5.5), 16, COLOR_TEXT, _numbers_font)
+	if is_own_shown() and hero.skill_points > 0:
 		var points_center := Vector2(rect.position.x + 6.0, rect.end.y - 6.0)
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
 		canvas.draw_circle(points_center, 13.0 + pulse, COLOR_LEARN)
 		_text_centered_on(canvas, "+%d" % hero.skill_points, points_center + Vector2(0, 4.5), 12, Color.BLACK, _numbers_font)
 
 	# Смерть — затемнение и отсчёт до возрождения.
-	if hero.is_dead:
+	if viewed.is_dead:
 		canvas.draw_rect(rect, Color(0, 0, 0, 0.5))
-		_draw_text_centered(canvas, _numbers_font, str(ceili(hero.respawn_time_left)), rect.get_center() + Vector2(0, 12), 36,
+		_draw_text_centered(canvas, _numbers_font, str(ceili(viewed.respawn_time_left)), rect.get_center() + Vector2(0, 12), 36,
 				COLOR_MESSAGE)
+
+
+## Не герой (башня, трон, фонтан, крип, курьер): вместо модели — простой силуэт.
+func _draw_unit_emblem(canvas: Control, rect: Rect2) -> void:
+	var color := _team_color(shown.team).lightened(0.1)
+	var shade := color.darkened(0.5)
+	var c := rect.get_center() + Vector2(0.0, 6.0)
+	if shown is Tower or shown is Core or shown is Fountain:
+		# Башня: ствол, зубцы и кристалл на вершине.
+		var body := PackedVector2Array([c + Vector2(-20, 36), c + Vector2(20, 36), c + Vector2(15, -14), c + Vector2(-15, -14)])
+		canvas.draw_colored_polygon(body, shade)
+		canvas.draw_polyline(body + PackedVector2Array([body[0]]), color, 2.0)
+		for i in 3:
+			canvas.draw_rect(Rect2(c.x - 18.0 + i * 13.0, c.y - 24.0, 10.0, 10.0), color)
+		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -46), c + Vector2(8, -32),
+				c + Vector2(0, -24), c + Vector2(-8, -32)]), color.lightened(0.4))
+	else:
+		# Существо: голова и плечи.
+		canvas.draw_circle(c + Vector2(0, -18), 15.0, color)
+		canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(-30, 36), c + Vector2(-24, 6), c + Vector2(0, -2),
+				c + Vector2(24, 6), c + Vector2(30, 36)]), shade)
+
+
+## Для башен, крипов и т.п. — в области способностей пара строк о юните.
+func _draw_unit_notes(canvas: Control) -> void:
+	var lines: Array[String] = []
+	var relation := "Союзник" if shown.team == hero.team else "Враг"
+	lines.append("%s · %s" % [relation, "Заря" if shown.team == Unit.Team.DAWN else "Мгла" if shown.team == Unit.Team.DUSK else "нейтрал"])
+	if (shown is Tower or shown is Core) and shown.call("is_protected"):
+		lines.append("Неуязвима, пока стоят башни перед ней")
+	elif shown.is_invulnerable():
+		lines.append("Неуязвим")
+	var y := SLOTS_Y + 26.0
+	for line in lines:
+		canvas.draw_string(_font, Vector2(ABILITY_AREA_X + 4.0, y), line, HORIZONTAL_ALIGNMENT_LEFT, ABILITY_AREA_WIDTH, 14,
+				COLOR_TEXT if line == lines[0] else COLOR_DIM)
+		y += 22.0
+
+
+func _team_color(team: Unit.Team) -> Color:
+	match team:
+		Unit.Team.DAWN:
+			return COLOR_DAWN
+		Unit.Team.DUSK:
+			return COLOR_DUSK
+	return Color(0.85, 0.75, 0.4)
 
 
 ## Запасной портрет, пока у героя нет картинки: пятиконечная звезда цвета героя.
 func _draw_star_portrait(canvas: Control, rect: Rect2) -> void:
-	var color := _get_portrait_color()
-	if hero.is_dead:
+	var color := _portrait_color_of(shown_hero())
+	if shown.is_dead:
 		color = Color(0.35, 0.35, 0.35)
 	var star := PackedVector2Array()
 	var center := rect.get_center() + Vector2(0, 4)
@@ -614,24 +726,34 @@ func _draw_star_portrait(canvas: Control, rect: Rect2) -> void:
 func _draw_stats(canvas: Control) -> void:
 	var x := STATS_X
 	var y := 30.0
-	var damage := "%d–%d" % [roundi(hero.get_damage_min()), roundi(hero.get_damage_max())]
+	var damage := "%d–%d" % [roundi(shown.get_damage_min()), roundi(shown.get_damage_max())]
 	var rows := [
-		["Урон", damage],
-		["Броня", "%.1f" % hero.get_armor()],
-		["Скорость", "%d" % roundi(hero.get_move_speed() * 100.0)],
+		["Урон", damage if shown.get_damage_max() > 0.0 else "—"],
+		["Броня", "%.1f" % shown.get_armor()],
 	]
+	var building := shown is Tower or shown is Core or shown is Fountain
+	if shown.get_move_speed() > 0.0 and not building:
+		rows.append(["Скорость", "%d" % roundi(shown.get_move_speed() * 100.0)])
+	var viewed := shown_hero()
+	if viewed == null:
+		# Не герой: вместо атрибутов — дальность атаки и сопротивление магии.
+		if shown.get_damage_max() > 0.0:
+			rows.append(["Дальность", "%d" % roundi(shown.get_attack_range() * 100.0)])
+		rows.append(["Сопр. магии", "%d%%" % roundi(shown.get_magic_resist() * 100.0)])
 	for row in rows:
 		canvas.draw_string(_font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COLOR_DIM)
 		canvas.draw_string(_numbers_font, Vector2(x, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, STATS_WIDTH, 13, COLOR_TEXT)
 		y += 20.0
+	if viewed == null:
+		return
 	y += 4.0
 	canvas.draw_line(Vector2(x, y - 12.0), Vector2(x + STATS_WIDTH, y - 12.0), Color(COLOR_PANEL_EDGE, 0.6), 1.0)
-	var values := [hero.get_strength(), hero.get_agility(), hero.get_intelligence()]
+	var values := [viewed.get_strength(), viewed.get_agility(), viewed.get_intelligence()]
 	var attributes := [Hero.Attribute.STRENGTH, Hero.Attribute.AGILITY, Hero.Attribute.INTELLIGENCE]
 	var cell := STATS_WIDTH / 3.0
 	for i in 3:
 		var cell_rect := Rect2(x + i * cell, y - 2.0, cell - 4.0, 44.0)
-		var is_primary: bool = attributes[i] == hero.primary_attribute
+		var is_primary: bool = attributes[i] == viewed.primary_attribute
 		if is_primary:
 			canvas.draw_rect(cell_rect, Color(1, 1, 1, 0.07))
 			canvas.draw_rect(cell_rect, Color(ATTRIBUTE_COLORS[i], 0.5), false, 1.0)
@@ -695,10 +817,6 @@ func _draw_resource_bar(canvas: Control, rect: Rect2, color: Color, value: float
 
 
 # --- Помощники ----------------------------------------------------------------------------
-
-func _get_portrait_color() -> Color:
-	return _portrait_color_of(hero)
-
 
 func _portrait_color_of(other: Hero) -> Color:
 	if other is RockStar:
@@ -808,7 +926,7 @@ class AbilitySlot extends Control:
 			accept_event()
 
 	func _draw() -> void:
-		var hero := hud.hero
+		var hero := hud.shown_hero()
 		if hero == null:
 			return
 		var ability := hero.get_ability(ability_index)
@@ -884,8 +1002,8 @@ class AbilitySlot extends Control:
 			var pip_rect := Rect2(x + i * (pip + gap), size.y + 4.0, pip, pip)
 			draw_rect(pip_rect, HeroHud.COLOR_LEARN if i < ability.level else Color(0.25, 0.25, 0.25))
 
-		# Можно изучить — золотая стрелка над значком.
-		if hero.can_learn(ability_index):
+		# Можно изучить — золотая стрелка над значком (только у своего героя).
+		if hud.is_own_shown() and hero.can_learn(ability_index):
 			var t := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
 			var tip := Vector2(size.x * 0.5, -12.0 - 3.0 * t)
 			draw_colored_polygon(PackedVector2Array([tip + Vector2(-8, 6), tip + Vector2(8, 6), tip + Vector2(0, -3)]),
@@ -924,7 +1042,7 @@ class ItemSlot extends Control:
 			accept_event()
 
 	func _draw() -> void:
-		var hero := hud.hero
+		var hero := hud.shown_hero()
 		if hero == null:
 			return
 		var rect := Rect2(Vector2.ZERO, size)
