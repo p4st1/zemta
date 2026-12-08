@@ -212,6 +212,10 @@ func _process_idle() -> void:
 
 func _process_attack_order() -> void:
 	if not can_attack_target(order_target):
+		# Цель ушла в туман — идём туда, где её видели последний раз.
+		if is_instance_valid(order_target) and order_target.is_hidden_by(&"fog") and not order_target.is_dead:
+			order_move(order_target.global_position)
+			return
 		order_stop()
 		return
 	attack_target = order_target
@@ -351,6 +355,9 @@ func is_attacking() -> bool:
 func can_attack_target(target: Unit) -> bool:
 	if not Unit.is_valid_target(target) or target == self:
 		return false
+	# Врага в тумане войны не видно — атаковать нельзя (туман — для команды игрока).
+	if target.is_hidden_by(&"fog") and is_enemy_of(target):
+		return false
 	return is_enemy_of(target) or is_deniable(target)
 
 
@@ -375,7 +382,7 @@ func find_auto_target(radius: float) -> Unit:
 		var unit := node as Unit
 		if unit == null or not is_enemy_of(unit) or flat_distance_to(unit.global_position) > rough:
 			continue
-		if not Unit.is_valid_target(unit) or edge_distance_to(unit) > radius:
+		if not Unit.is_valid_target(unit) or edge_distance_to(unit) > radius or unit.is_hidden_by(&"fog"):
 			continue
 		var score := _target_score(unit)
 		if score < best_score:

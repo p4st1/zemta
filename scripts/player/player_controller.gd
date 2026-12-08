@@ -365,11 +365,11 @@ func select_unit(unit: Unit) -> void:
 	selection_changed.emit(unit)
 
 
-## Выбранный юнит пропал (снесённая башня, убитый крип) — снова свой герой. Погибший
+## Выбранный юнит пропал (снесённая башня, убитый крип, ушёл в туман) — снова свой герой. Погибший
 ## герой остаётся выбранным: он возродится. Под чужим выбранным — кольцо цвета отношения.
 func _update_selection() -> void:
 	if selected_unit != hero and (not is_instance_valid(selected_unit)
-			or selected_unit.is_dead and not selected_unit is Hero):
+			or selected_unit.is_dead and not selected_unit is Hero or selected_unit.is_hidden_by(&"fog")):
 		select_unit(hero)
 	var shown := selected_unit != hero and not selected_unit.is_dead and selected_unit.is_visible_in_tree()
 	_selection_ring.visible = shown

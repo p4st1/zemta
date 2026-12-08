@@ -43,6 +43,9 @@ var _dragging := false
 var _ping_point := Vector2.ZERO
 var _ping_time := 0.0
 var _ping_color := Color.WHITE
+## Туман войны (null — выключен): затемняет невидимое, враги в тумане не рисуются сами
+## (они спрятаны, unit.visible == false).
+var fog: FogOfWar = null
 
 
 func setup(p_map: MapBuilder, p_camera_rig: CameraRig) -> void:
@@ -53,6 +56,10 @@ func setup(p_map: MapBuilder, p_camera_rig: CameraRig) -> void:
 		trees.assign(p_map.tree_positions)
 	_background_task = WorkerThreadPool.add_task(func() -> void:
 		_background = _render_background(trees))
+
+
+func set_fog(p_fog: FogOfWar) -> void:
+	fog = p_fog
 
 
 func set_player(p_hero: Hero, p_controller: PlayerController) -> void:
@@ -156,6 +163,9 @@ func _draw() -> void:
 		draw_texture_rect(_texture, rect, false)
 	else:
 		draw_rect(rect, COLOR_GRASS)
+	if fog != null:
+		# Текстура тумана: чёрный с альфой там, где не видно (сетка с запасом — берём карту).
+		draw_texture_rect_region(fog.texture_now, rect, fog.get_map_region())
 
 	var player_team := hero.team if hero != null else Unit.Team.DAWN
 	var heroes: Array[Hero] = []

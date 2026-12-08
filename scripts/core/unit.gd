@@ -116,6 +116,8 @@ static var _redirect_depth := 0
 var health := 0.0
 var mana := 0.0
 var is_dead := false
+## Почему юнит сейчас спрятан (см. set_hidden_by): причина -> true.
+var _hidden_reasons := {}
 ## Активные эффекты (оглушения, замедления, баффы).
 var modifiers: Array = []
 ## Кто последним нанёс урон — нужен для засчитывания убийства.
@@ -355,6 +357,20 @@ func get_damage_redirect() -> Unit:
 
 func is_enemy_of(other: Unit) -> bool:
 	return other != null and other.team != team
+
+
+## Спрятать / показать юнит по причине (&"fog" — туман войны, &"fight_club" — ушёл на
+## поединок). Юнит виден, только если причин не осталось: причины не перебивают друг друга.
+func set_hidden_by(reason: StringName, hidden: bool) -> void:
+	if hidden:
+		_hidden_reasons[reason] = true
+	else:
+		_hidden_reasons.erase(reason)
+	visible = _hidden_reasons.is_empty()
+
+
+func is_hidden_by(reason: StringName) -> bool:
+	return _hidden_reasons.has(reason)
 
 
 func is_alive() -> bool:

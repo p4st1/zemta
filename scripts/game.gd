@@ -12,6 +12,7 @@ extends Node3D
 ##   --mode=<1v1|2v2>         режим: один на один или двое на двое (союзник и враги — боты)
 ##   --ally=<герой>           союзник в режиме 2v2 (по умолчанию — случайный)
 ##   --no-bot                 противник без бота (стоит на месте)
+##   --no-fog                 без тумана войны
 
 signal map_ready
 ## Отсчёт кончился (0:00): выходят крипы, звучит рог.
@@ -79,6 +80,8 @@ var chat: GameChat = null
 var match_overlay: MatchOverlay = null
 ## Проявление из чёрного в начале и эффект смерти своего героя.
 var screen_fx: ScreenFx = null
+## Туман войны для команды игрока (null — выключен: --no-fog).
+var fog: FogOfWar = null
 
 var _args := {}
 var _match_intro_player: AudioStreamPlayer = null
@@ -208,6 +211,12 @@ func _on_navigation_baked() -> void:
 	add_child(creep_spawner)
 	creep_spawner.setup(units_root)
 	_spawn_heroes()
+	if not _args.has("no-fog"):
+		fog = FogOfWar.new()
+		fog.name = "FogOfWar"
+		add_child(fog)
+		fog.setup(player_hero.team, map.tree_positions, units_root)
+		minimap.set_fog(fog)
 	screen_fx.start(player_hero, _args.has("screenshot"))
 	if match_time < 0.0 and not _args.has("screenshot"):
 		_match_intro_player = _play_match_sound(&"MatchIntroAmbience", MATCH_INTRO_SOUND, -3.0)

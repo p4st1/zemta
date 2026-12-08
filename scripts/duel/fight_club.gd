@@ -141,7 +141,7 @@ func _take_out(hero: Hero) -> void:
 			modifier.from_ability(ability)
 	modifier.apply_to(hero)
 	_modifiers.append(modifier)
-	hero.visible = false
+	hero.set_hidden_by(&"fight_club", true)
 
 
 func _bring_back() -> void:
@@ -152,7 +152,7 @@ func _bring_back() -> void:
 			continue
 		if i < _modifiers.size() and _modifiers[i] != null and hero.modifiers.has(_modifiers[i]):
 			hero.remove_modifier(_modifiers[i])
-		hero.visible = true
+		hero.set_hidden_by(&"fight_club", false)
 
 
 static func _short_name(hero: Hero) -> String:
