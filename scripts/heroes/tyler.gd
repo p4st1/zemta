@@ -14,36 +14,26 @@ extends Hero
 ##                           оба пропадают с карты, победитель возвращается, проигравший
 ##                           погибает
 ##
-## Модель пока заглушка из примитивов: бордовый пиджак, рыжие дреды, тёмные очки,
-## сигарета. Ноги и руки качаются при ходьбе, правая рука бьёт при атаке.
+## Модель — assets/heroes/tyler/tyler.glb (собирается tools/blender/tyler_import.py из готовой
+## модели): скелет и клипы idle, run, attack, cast, death. Мыло, пока оно есть, — в правом
+## кулаке (сокет hand_item.R).
 
 const PORTRAIT := preload("res://assets/heroes/tyler/portrait.png")
 
-const JACKET_COLOR := Color(0.42, 0.12, 0.17)
-const SHIRT_COLOR := Color(0.78, 0.70, 0.55)
-const PANTS_COLOR := Color(0.24, 0.17, 0.12)
-const SKIN_COLOR := Color(0.86, 0.62, 0.48)
-const HAIR_COLOR := Color(0.62, 0.20, 0.12)
-const GLASSES_COLOR := Color(0.05, 0.05, 0.06)
-const SHOE_COLOR := Color(0.86, 0.84, 0.80)
+const MODEL := preload("res://assets/heroes/tyler/tyler.glb")
 const BREPSI_COLOR := Color(0.15, 0.35, 0.85)
 const NITRO_COLOR := Color(0.85, 0.42, 0.12)
 const SOAP_COLOR := Color(0.96, 0.78, 0.82)
 
-## Шаг ходьбы: сколько радиан фазы на метр пути и размах ног/рук.
-const WALK_PHASE_PER_METER := 4.2
-const LEG_SWING := 0.6
-const ARM_SWING := 0.45
-## Удар рукой при атаке: вынос вперёд и возврат (сек).
-const PUNCH_TIME := 0.32
+## Смена клипов — плавная, за столько секунд.
+const ANIMATION_BLEND := 0.14
+## При этой скорости (м/с) клип run играет со скоростью 1: ноги не скользят по земле.
+const RUN_REFERENCE_SPEED := 1.75
+## Момент удара в клипе attack (кадр 7 из 30 в секунду): подгоняется под attack_point.
+const ATTACK_HIT_TIME := 7.0 / 30.0
 
 var _body: Node3D = null
-var _leg_left: Node3D = null
-var _leg_right: Node3D = null
-var _arm_left: Node3D = null
-var _arm_right: Node3D = null
-var _walk_phase := 0.0
-var _punch_left := 0.0
+var _animation: AnimationPlayer = null
 
 var nitro: Nitroglycerin = null
 var detonate: Detonate = null
@@ -81,7 +71,15 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(func(_target: Unit) -> void: _punch_left = PUNCH_TIME)
+	attack_started.connect(_on_attack_started_anim)
+	ability_cast.connect(_on_ability_cast_anim)
+	respawned.connect(func(_hero: Hero) -> void:
+		_animation.stop()
+		_play_visual(&"idle"))
+	_animation.animation_finished.connect(_on_visual_animation_finished)
+	_play_visual(&"idle")
+	# Сразу в стойку: у героя-витрины в меню обработка выключена, и сам клип не пошёл бы.
+	_animation.seek(0.0, true)
 
 
 func _process(delta: float) -> void:
@@ -431,84 +429,29 @@ static func show_bottle(unit: Unit) -> void:
 
 
 # =====================================================================================
-# Модель-заглушка
+# Модель и анимация
 # =====================================================================================
 
 func _build_visual() -> Node3D:
 	var visual := Node3D.new()
-	_body = Node3D.new()
+	_body = MODEL.instantiate() as Node3D
+	_body.name = "Body"
 	visual.add_child(_body)
+	_animation = _body.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+	for clip: StringName in [&"idle", &"run"]:
+		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 
-	# Ноги (шарнир в бедре) и кроссовки.
-	_leg_left = _limb(Vector3(-0.15, 0.85, 0), PANTS_COLOR, 0.11, 0.8)
-	_leg_right = _limb(Vector3(0.15, 0.85, 0), PANTS_COLOR, 0.11, 0.8)
-	for leg in [_leg_left, _leg_right]:
-		var shoe := _part(BoxMesh.new(), SHOE_COLOR, Vector3(0, -0.8, -0.06))
-		(shoe.mesh as BoxMesh).size = Vector3(0.18, 0.1, 0.32)
-		leg.add_child(shoe)
-
-	# Туловище: пиджак, рубашка в распахе.
-	var jacket := _part(BoxMesh.new(), JACKET_COLOR, Vector3(0, 1.17, 0))
-	(jacket.mesh as BoxMesh).size = Vector3(0.56, 0.66, 0.3)
-	_body.add_child(jacket)
-	var shirt := _part(BoxMesh.new(), SHIRT_COLOR, Vector3(0, 1.2, -0.152))
-	(shirt.mesh as BoxMesh).size = Vector3(0.16, 0.56, 0.01)
-	_body.add_child(shirt)
-
-	# Руки (шарнир в плече), кулаки.
-	_arm_left = _limb(Vector3(-0.36, 1.45, 0), JACKET_COLOR, 0.09, 0.6)
-	_arm_right = _limb(Vector3(0.36, 1.45, 0), JACKET_COLOR, 0.09, 0.6)
-	for arm in [_arm_left, _arm_right]:
-		var fist := _part(SphereMesh.new(), SKIN_COLOR, Vector3(0, -0.62, 0))
-		(fist.mesh as SphereMesh).radius = 0.09
-		(fist.mesh as SphereMesh).height = 0.18
-		arm.add_child(fist)
-	# Кусок мыла в правой руке, пока его не бросили.
-	_soap_in_hand = _part(BoxMesh.new(), SOAP_COLOR, Vector3(0, -0.66, -0.1))
-	(_soap_in_hand.mesh as BoxMesh).size = Vector3(0.2, 0.08, 0.13)
+	# Кусок мыла в правом кулаке, пока его не бросили.
+	var skeleton := _body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	var socket := BoneAttachment3D.new()
+	socket.name = "RightHandItem"
+	socket.bone_name = "hand_item.R"
+	skeleton.add_child(socket)
+	_soap_in_hand = _part(BoxMesh.new(), SOAP_COLOR, Vector3.ZERO)
+	(_soap_in_hand.mesh as BoxMesh).size = Vector3(0.16, 0.07, 0.11)
 	_soap_in_hand.visible = false
-	_arm_right.add_child(_soap_in_hand)
-
-	# Голова: лицо, очки, сигарета, дреды торчком.
-	var head := _part(SphereMesh.new(), SKIN_COLOR, Vector3(0, 1.72, 0))
-	(head.mesh as SphereMesh).radius = 0.19
-	(head.mesh as SphereMesh).height = 0.4
-	_body.add_child(head)
-	var glasses := _part(BoxMesh.new(), GLASSES_COLOR, Vector3(0, 1.75, -0.17))
-	(glasses.mesh as BoxMesh).size = Vector3(0.3, 0.07, 0.04)
-	_body.add_child(glasses)
-	var cigarette := _part(CylinderMesh.new(), Color(0.95, 0.93, 0.88), Vector3(0.06, 1.63, -0.24))
-	(cigarette.mesh as CylinderMesh).top_radius = 0.012
-	(cigarette.mesh as CylinderMesh).bottom_radius = 0.012
-	(cigarette.mesh as CylinderMesh).height = 0.14
-	cigarette.rotation.x = PI * 0.5
-	_body.add_child(cigarette)
-	for i in 9:
-		var angle := TAU * i / 9.0
-		var spike := _part(CylinderMesh.new(), HAIR_COLOR, Vector3.ZERO)
-		var mesh := spike.mesh as CylinderMesh
-		mesh.top_radius = 0.0
-		mesh.bottom_radius = 0.06
-		mesh.height = 0.34
-		var tilt := Vector3(cos(angle) * 0.7, 1.0, sin(angle) * 0.7 + 0.25).normalized()
-		spike.position = Vector3(0, 1.8, 0) + tilt * 0.2
-		spike.basis = Basis(Quaternion(Vector3.UP, tilt))
-		_body.add_child(spike)
+	socket.add_child(_soap_in_hand)
 	return visual
-
-
-## Конечность: шарнир в точке pivot, цилиндр свисает вниз на length.
-func _limb(pivot: Vector3, color: Color, radius: float, length: float) -> Node3D:
-	var joint := Node3D.new()
-	joint.position = pivot
-	var part := _part(CylinderMesh.new(), color, Vector3(0, -length * 0.5, 0))
-	var mesh := part.mesh as CylinderMesh
-	mesh.top_radius = radius
-	mesh.bottom_radius = radius * 0.9
-	mesh.height = length
-	joint.add_child(part)
-	_body.add_child(joint)
-	return joint
 
 
 static func _part(mesh: PrimitiveMesh, color: Color, at: Vector3) -> MeshInstance3D:
@@ -522,22 +465,56 @@ static func _part(mesh: PrimitiveMesh, color: Color, at: Vector3) -> MeshInstanc
 	return instance
 
 
-## Ходьба — качание ног и рук по пройденному пути; атака — выпад правой.
-func _animate(delta: float) -> void:
-	if _body == null or is_dead:
+## Бег или стойка — по скорости; удар и бросок доигрываются до конца.
+func _animate(_delta: float) -> void:
+	if _animation == null or is_dead:
 		return
-	var swing := 0.0
+	match _animation.current_animation:
+		&"attack":
+			if not is_attacking():
+				_play_locomotion()
+		&"cast":
+			pass
+		_:
+			_play_locomotion()
+
+
+func _play_locomotion() -> void:
 	if is_walking():
-		_walk_phase = fmod(_walk_phase + visual_speed * delta * WALK_PHASE_PER_METER, TAU)
-		swing = sin(_walk_phase)
+		_play_visual(&"run")
+		_animation.speed_scale = maxf(visual_speed, 1.0) / RUN_REFERENCE_SPEED
 	else:
-		_walk_phase = lerpf(_walk_phase, 0.0 if _walk_phase < PI else TAU, minf(delta * 10.0, 1.0))
-	_leg_left.rotation.x = swing * LEG_SWING
-	_leg_right.rotation.x = -swing * LEG_SWING
-	_arm_left.rotation.x = -swing * ARM_SWING
-	_body.position.y = absf(swing) * 0.04
-	var punch := 0.0
-	if _punch_left > 0.0:
-		_punch_left = maxf(_punch_left - delta, 0.0)
-		punch = sin((1.0 - _punch_left / PUNCH_TIME) * PI)
-	_arm_right.rotation.x = swing * ARM_SWING * (1.0 - punch) + punch * 1.5
+		_play_visual(&"idle")
+
+
+func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -> void:
+	if _animation.current_animation == clip:
+		if not restart:
+			return
+		_animation.stop(true)
+	_animation.speed_scale = 1.0
+	_animation.play(clip, ANIMATION_BLEND, speed)
+
+
+## Удар правой: кулак доходит до цели как раз в момент attack_point.
+func _on_attack_started_anim(_target: Unit) -> void:
+	if _animation != null and not is_dead:
+		_play_visual(&"attack", ATTACK_HIT_TIME / maxf(get_attack_point_time(), 0.001), true)
+
+
+func _on_ability_cast_anim(_ability: Ability) -> void:
+	if _animation != null and not is_dead:
+		_play_visual(&"cast", 1.0, true)
+
+
+func _on_death(killer: Unit) -> void:
+	super(killer)
+	# Hero прячет модель сразу — показываем, пока играет падение.
+	if _animation != null:
+		_visual.show()
+		_play_visual(&"death")
+
+
+func _on_visual_animation_finished(clip: StringName) -> void:
+	if clip == &"death" and is_dead:
+		_visual.hide()
