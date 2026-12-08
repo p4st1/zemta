@@ -136,6 +136,9 @@ func _take_out(hero: Hero) -> void:
 	var modifier := Modifier.new(MODIFIER_ID, tyler, -1.0).named("Бойцовский клуб") \
 		.with_state(Unit.State.STUNNED).with_state(Unit.State.INVULNERABLE).with_state(Unit.State.PHASED)
 	modifier.icon_color = MODIFIER_COLOR
+	for ability in tyler.abilities:
+		if ability.id == MODIFIER_ID:
+			modifier.from_ability(ability)
 	modifier.apply_to(hero)
 	_modifiers.append(modifier)
 	hero.visible = false

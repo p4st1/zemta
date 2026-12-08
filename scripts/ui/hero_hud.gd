@@ -418,6 +418,9 @@ func _draw_buffs() -> void:
 		draw_rect(rect.grow(2.0), Color(0, 0, 0, 0.6))
 		if modifier.icon != null:
 			draw_texture_rect(modifier.icon, rect, false)
+		elif modifier.ability != null:
+			# Значок способности, которая наложила эффект (как в её слоте).
+			draw_ability_art(self, modifier.ability, rect)
 		else:
 			draw_rect(rect, modifier.icon_color.darkened(0.15))
 			draw_circle(rect.get_center(), BUFF_SIZE * 0.2, Color(1, 1, 1, 0.75))
@@ -753,6 +756,32 @@ func _text_centered_on(canvas: CanvasItem, text: String, baseline_center: Vector
 			HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 
+## Значок способности без картинки: плашка её цвета и символ по типу цели.
+## Масштабируется под rect (слот способности 62 px, значок эффекта 28 px).
+static func draw_ability_art(canvas: CanvasItem, ability: Ability, rect: Rect2, learned := true) -> void:
+	var tint := ability.icon_color if learned else ability.icon_color.darkened(0.7)
+	var k := rect.size.x / SLOT_SIZE
+	canvas.draw_rect(rect, tint.darkened(0.45))
+	canvas.draw_rect(rect.grow(-6.0 * k), tint)
+	var center := rect.get_center()
+	var color := Color(1, 1, 1, 0.85 if learned else 0.3)
+	var width := maxf(2.0 * k, 1.0)
+	match ability.target_type:
+		Ability.TargetType.NO_TARGET:
+			canvas.draw_arc(center, 14.0 * k, 0.0, TAU, 32, color, maxf(3.0 * k, 1.2))
+			canvas.draw_circle(center, 5.0 * k, color)
+		Ability.TargetType.UNIT:
+			canvas.draw_arc(center, 15.0 * k, 0.0, TAU, 32, color, width)
+			canvas.draw_line(center + Vector2(-20, 0) * k, center + Vector2(20, 0) * k, color, width)
+			canvas.draw_line(center + Vector2(0, -20) * k, center + Vector2(0, 20) * k, color, width)
+		Ability.TargetType.POINT:
+			canvas.draw_circle(center, 14.0 * k, Color(color, color.a * 0.5))
+			canvas.draw_arc(center, 14.0 * k, 0.0, TAU, 32, color, width)
+		Ability.TargetType.PASSIVE:
+			canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -16) * k, center + Vector2(14, 0) * k,
+					center + Vector2(0, 16) * k, center + Vector2(-14, 0) * k]), Color(color, color.a * 0.7))
+
+
 ## Число штук в правом нижнем углу значка (заряды расходника).
 static func _draw_count(canvas: CanvasItem, font: Font, rect: Rect2, count: int, font_size: int) -> void:
 	var text := str(count)
@@ -796,10 +825,7 @@ class AbilitySlot extends Control:
 			draw_texture_rect(ability.icon, rect, false,
 					Color.WHITE if learned else Color(0.3, 0.3, 0.3))
 		else:
-			var color := ability.icon_color if learned else ability.icon_color.darkened(0.7)
-			draw_rect(rect, color.darkened(0.45))
-			draw_rect(rect.grow(-6.0), color)
-			_draw_glyph(ability, rect.get_center(), learned)
+			HeroHud.draw_ability_art(self, ability, rect, learned)
 
 		# Не хватает маны — синеватая вуаль.
 		if learned and not ability.is_passive() and hero.mana < ability.get_mana_cost():
@@ -880,25 +906,6 @@ class AbilitySlot extends Control:
 			var p := center + Vector2(cos(angle), sin(angle)) * radius
 			points.append(Vector2(clampf(p.x, rect.position.x, rect.end.x), clampf(p.y, rect.position.y, rect.end.y)))
 		draw_colored_polygon(points, Color(0, 0, 0, 0.65))
-
-	## Простой символ способности поверх цвета (по типу цели).
-	func _draw_glyph(ability: Ability, center: Vector2, learned: bool) -> void:
-		var color := Color(1, 1, 1, 0.85 if learned else 0.3)
-		match ability.target_type:
-			Ability.TargetType.NO_TARGET:
-				draw_arc(center, 14.0, 0.0, TAU, 32, color, 3.0)
-				draw_circle(center, 5.0, color)
-			Ability.TargetType.UNIT:
-				draw_arc(center, 15.0, 0.0, TAU, 32, color, 2.0)
-				draw_line(center + Vector2(-20, 0), center + Vector2(20, 0), color, 2.0)
-				draw_line(center + Vector2(0, -20), center + Vector2(0, 20), color, 2.0)
-			Ability.TargetType.POINT:
-				draw_circle(center, 14.0, Color(color, color.a * 0.5))
-				draw_arc(center, 14.0, 0.0, TAU, 32, color, 2.0)
-			Ability.TargetType.PASSIVE:
-				draw_colored_polygon(PackedVector2Array([center + Vector2(0, -16), center + Vector2(14, 0),
-						center + Vector2(0, 16), center + Vector2(-14, 0)]), Color(color, color.a * 0.7))
-
 
 ## Слот инвентаря: значок предмета, число штук, клавиша, перезарядка.
 class ItemSlot extends Control:

@@ -338,7 +338,7 @@ func _compute_attack_damage(target: Unit) -> float:
 	var damage := super(target)
 	for ability in abilities:
 		if ability.is_learned():
-			damage = ability.modify_attack_damage(target, damage)
+			damage = ability.run_as_current(ability.modify_attack_damage.bind(target, damage))
 	return damage
 
 
@@ -356,7 +356,7 @@ func _on_attack_landed(target: Unit, damage: float) -> void:
 	super(target, damage)
 	for ability in abilities:
 		if ability.is_learned():
-			ability.on_attack_landed(target, damage)
+			ability.run_as_current(ability.on_attack_landed.bind(target, damage))
 
 
 # --- Золото -----------------------------------------------------------------------

@@ -25,6 +25,9 @@ var is_debuff := false
 var icon_color := Color.WHITE
 ## Картинка для значка баффа. Если нет — цветной квадрат по icon_color.
 var icon: Texture2D = null
+## Способность (или предмет), создавшая эффект: её значок показывается на панели эффектов.
+## Ставится сама, если эффект создан во время работы способности (Ability.current).
+var ability: Ability = null
 var stacking: Stacking = Stacking.REFRESH
 
 ## Полная длительность; меньше нуля — бессрочный эффект.
@@ -57,6 +60,7 @@ func _init(p_id: StringName = &"modifier", p_source: Unit = null, p_duration := 
 	source = p_source
 	duration = p_duration
 	remaining = p_duration
+	_take_ability()
 
 
 # --- Построение (цепочкой) -----------------------------------------------------
@@ -161,6 +165,7 @@ static func invulnerable(p_source: Unit, p_duration := -1.0) -> Modifier:
 func apply_to(p_target: Unit) -> Modifier:
 	if p_target == null or not is_instance_valid(p_target) or p_target.is_dead:
 		return null
+	_take_ability()
 	if stacking == Stacking.REFRESH:
 		var existing := find_on(p_target, id, source)
 		if existing != null:
@@ -233,6 +238,22 @@ func tick(delta: float) -> void:
 
 func is_expired() -> bool:
 	return _expired
+
+
+## Запоминаем способность (или предмет), которая сейчас выполняется и создаёт этот эффект
+## (Ability.current); своей картинки нет — берём её значок.
+func _take_ability() -> void:
+	if ability == null and Ability.current != null:
+		ability = Ability.current
+	if icon == null and ability != null:
+		icon = ability.get_icon()
+
+
+## Эффект от этой способности (для созданных вне её кода: снаряды, поединки и т.п.).
+func from_ability(p_ability: Ability) -> Modifier:
+	ability = p_ability
+	_take_ability()
+	return self
 
 
 func is_permanent() -> bool:

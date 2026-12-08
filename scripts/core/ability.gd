@@ -30,6 +30,10 @@ const ULTIMATE_LEVELS := [6, 12, 18]
 ## Насколько точно надо развернуться к цели перед замахом (рад).
 const FACING_TOLERANCE := 0.35
 
+## Способность, чей код выполняется прямо сейчас (каст, тик, попадание атаки).
+## Эффекты (Modifier), созданные в это время, берут её значок для панели эффектов.
+static var current: Ability = null
+
 var id: StringName = &"ability"
 var display_name := "Способность"
 ## Описание с подстановками вида {damage} — берутся из values для текущего уровня.
@@ -254,7 +258,7 @@ func _execute(point: Vector3) -> void:
 	if target_unit != null and not Unit.is_valid_target(target_unit):
 		cast.emit(self)
 		return
-	_on_cast(target_unit, point)
+	run_as_current(_on_cast.bind(target_unit, point))
 	cast.emit(self)
 
 
@@ -263,7 +267,21 @@ func tick(delta: float) -> void:
 	if cooldown_left > 0.0:
 		cooldown_left = maxf(0.0, cooldown_left - delta)
 	if is_learned():
-		_on_tick(delta)
+		run_as_current(_on_tick.bind(delta))
+
+
+## Выполнить код от имени этой способности (см. current) и вернуть его результат.
+func run_as_current(callable: Callable) -> Variant:
+	var previous := current
+	current = self
+	var result: Variant = callable.call()
+	current = previous
+	return result
+
+
+## Значок для интерфейса (у предметов — картинка из папки значков).
+func get_icon() -> Texture2D:
+	return icon
 
 
 # --- Переопределяется в конкретных способностях ------------------------------------------
