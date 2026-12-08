@@ -47,6 +47,9 @@ const IDLE_LEASH := 1.5
 ## Своего крипа можно добить, если у него меньше этой доли здоровья.
 const DENY_CREEP_THRESHOLD := 0.5
 const DENY_BUILDING_THRESHOLD := 0.1
+## Шанс промаха атаки снизу вверх: с нижнего яруса по цели на верхнем (из реки на берег,
+## с линии на плато базы). Складывается с собственным промахом (ослепление и т.п.).
+const UPHILL_MISS_CHANCE := 0.25
 
 ## Радиус, в котором юнит сам замечает врагов.
 @export var acquisition_range := 8.0
@@ -313,6 +316,8 @@ func _land_attack(target: Unit, damage: float, crit := false) -> void:
 	if not Unit.is_valid_target(target):
 		return
 	var miss_chance := get_miss_chance()
+	if is_attacking_uphill(target):
+		miss_chance = 1.0 - (1.0 - miss_chance) * (1.0 - UPHILL_MISS_CHANCE)
 	if miss_chance > 0.0 and randf() < miss_chance:
 		CombatFx.miss(target)
 		attack_missed.emit(target)
@@ -328,6 +333,13 @@ func _land_attack(target: Unit, damage: float, crit := false) -> void:
 	attack_landed.emit(target, dealt)
 	if crit:
 		critical_hit.emit(target, dealt)
+
+
+## Цель на ярусе выше атакующего (см. UPHILL_MISS_CHANCE).
+func is_attacking_uphill(target: Unit) -> bool:
+	if not Terrain.is_ready():
+		return false
+	return Terrain.level_at(target.global_position) > Terrain.level_at(global_position)
 
 
 ## Переопределяется для критов и т.п.
