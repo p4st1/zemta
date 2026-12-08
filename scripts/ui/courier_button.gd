@@ -86,8 +86,9 @@ func _draw_button() -> void:
 	var rect := Rect2(Vector2.ZERO, _button.size)
 	# Подсвечена, когда есть что везти и курьер свободен.
 	var ready := courier.get_deliver_error().is_empty()
-	_button.draw_rect(rect, COLOR_BACK.lerp(COLOR_READY, 0.12 if _hovered else 0.0))
-	_button.draw_rect(rect, COLOR_READY if ready else COLOR_EDGE, false, 1.0)
+	HeroHud.draw_plate(_button, rect, 6.0, 0.0, ready)
+	if _hovered:
+		_button.draw_rect(rect.grow(-1.0), Color(COLOR_READY, 0.08))
 	_draw_balloon(Vector2(16.0, rect.size.y * 0.5), ready)
 	_text("Доставить  (%s)" % Settings.key_name(&"courier"), Vector2(32.0, 17.0), 14, COLOR_TEXT if ready else COLOR_DIM)
 	_text("Курьер: " + courier.get_status_text(), Vector2(32.0, 32.0), 11, COLOR_DIM)

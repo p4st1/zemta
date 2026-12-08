@@ -28,7 +28,8 @@ const COLOR_DUSK_BASE := Color(0.33, 0.28, 0.36)
 
 const COLOR_ALLY := Color(0.30, 0.90, 0.30)
 const COLOR_ENEMY := Color(0.95, 0.28, 0.22)
-const COLOR_FRAME := Color(0.32, 0.30, 0.26)
+## Рамка — в цвет золотистой каймы панелей HUD (HeroHud.COLOR_TRIM, чуть темнее).
+const COLOR_FRAME := Color(0.50, 0.41, 0.25)
 const PING_TIME := 0.6
 
 var hero: Hero = null

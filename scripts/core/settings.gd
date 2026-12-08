@@ -18,6 +18,10 @@ extends RefCounted
 ##   volume_effects   — бой: герои, способности, предметы (шина BUS_EFFECTS);
 ##   volume_interface — интерфейс и оповещения: магазин, добивания, начало матча
 ##                      (шина BUS_INTERFACE).
+## Профиль (левая колонка главного меню):
+##   nickname — ник игрока (пусто — имя пользователя системы, см. get_nickname());
+##   avatar   — ключ героя, чей портрет на аватарке (пусто — буквы ника);
+##   friends  — ники друзей.
 ##
 ## Settings.ensure_loaded() — прочитать файл и применить (вызывает главное меню);
 ## после изменения — Settings.apply(window) и Settings.save().
@@ -53,6 +57,10 @@ const KEY_ACTIONS := [
 	[&"camera", "Камера к герою", KEY_SPACE],
 ]
 const CAMERA_SPEED_MIN := 0.5
+const NICKNAME_MAX_LENGTH := 20
+const FRIENDS_MAX := 30
+## Друзья для начала (пока игра без сети — для вида).
+const DEFAULT_FRIENDS := ["Мглистый", "Тень_у_башни", "Колибрятина", "Чифирчик", "Добивальщик", "Северный_ветер"]
 const BUS_EFFECTS := &"Effects"
 const BUS_INTERFACE := &"Interface"
 const CAMERA_SPEED_MAX := 2.0
@@ -74,6 +82,9 @@ static var camera_speed := 1.0
 static var volume_master := 1.0
 static var volume_effects := 1.0
 static var volume_interface := 1.0
+static var nickname := ""
+static var avatar := ""
+static var friends: Array = DEFAULT_FRIENDS.duplicate()
 
 static var _loaded := false
 
@@ -102,6 +113,11 @@ static func load_file() -> void:
 	volume_master = clampf(config.get_value("audio", "master", volume_master), 0.0, 1.0)
 	volume_effects = clampf(config.get_value("audio", "effects", volume_effects), 0.0, 1.0)
 	volume_interface = clampf(config.get_value("audio", "interface", volume_interface), 0.0, 1.0)
+	nickname = str(config.get_value("profile", "nickname", nickname)).left(NICKNAME_MAX_LENGTH)
+	avatar = str(config.get_value("profile", "avatar", avatar))
+	var saved_friends = config.get_value("profile", "friends", friends)
+	if saved_friends is Array:
+		friends = saved_friends.map(func(name) -> String: return str(name)).slice(0, FRIENDS_MAX)
 
 
 static func save() -> void:
@@ -117,7 +133,18 @@ static func save() -> void:
 	config.set_value("audio", "master", volume_master)
 	config.set_value("audio", "effects", volume_effects)
 	config.set_value("audio", "interface", volume_interface)
+	config.set_value("profile", "nickname", nickname)
+	config.set_value("profile", "avatar", avatar)
+	config.set_value("profile", "friends", friends)
 	config.save(PATH)
+
+
+## Ник для показа: заданный игроком или имя пользователя системы.
+static func get_nickname() -> String:
+	if not nickname.strip_edges().is_empty():
+		return nickname
+	var system_name := OS.get_environment("USER")
+	return system_name.capitalize().left(NICKNAME_MAX_LENGTH) if not system_name.is_empty() else "Игрок"
 
 
 ## Применяет всё: графику, курсор, звук и игровые настройки.

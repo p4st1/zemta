@@ -2,10 +2,13 @@ class_name MainMenu
 extends Control
 ## Главное меню и выбор героя.
 ##
+##   Слева всегда — колонка профиля: аватарка, ник и друзья (MenuSidebar).
 ##   Главная      — герой на подиуме в 3D, карточка матча, большая кнопка «ИГРАТЬ».
-##   Выбор героя  — сетка героев по атрибутам (сила / ловкость / интеллект) с 3D-портретами,
-##                  справа характеристики и способности (подсказка при наведении),
-##                  в центре выбранный герой на подиуме. «ИГРАТЬ» — загрузка матча.
+##   Герои        — сетка героев: строка на каждый атрибут (сила / ловкость / интеллект),
+##                  с 3D-портретами. Клик по герою — сетка пропадает, герой во весь экран:
+##                  слева характеристики, справа способности (подсказка при наведении),
+##                  режим матча и «ИГРАТЬ» — загрузка матча. Esc / «‹ ВСЕ ГЕРОИ» — к сетке.
+##   Предметы     — все предметы магазина с описаниями (MenuItems).
 ##
 ## Выбранный герой передаётся в игру через Game.chosen_hero.
 ## Отладочные параметры --hero / --screenshot сразу запускают матч, минуя меню.
@@ -33,11 +36,24 @@ const ATTRIBUTE_NAMES := {
 	Hero.Attribute.INTELLIGENCE: "ИНТЕЛЛЕКТ",
 }
 const PORTRAIT_SIZE := Vector2i(320, 180)
-const TILE_SIZE := Vector2(184, 104)
+const TILE_SIZE := Vector2(208, 117)
+## В каждой строке сетки не меньше стольких мест (пустые — «скоро»): сетка ровная.
+const GRID_MIN_SLOTS := 4
+const TOP_BAR_HEIGHT := 62.0
+## Колонки экрана героя: слева характеристики, справа способности и «Играть».
+const DETAIL_LEFT_WIDTH := 340.0
+const DETAIL_RIGHT_WIDTH := 434.0
+const DETAIL_MARGIN := 36.0
+## Камера подиума: куда смотрит и откуда (главная); на экране героя — ближе.
+const STAGE_TARGET := Vector3(0.0, 1.0, 0.0)
+const CAMERA_HOME := Vector3(0.0, 1.45, -6.2)
+const CAMERA_HOME_FOV := 34.0
+const CAMERA_DETAIL_DISTANCE := 5.4
+const CAMERA_DETAIL_FOV := 30.0
 ## Насколько высоким делаем любого героя на подиуме (они разного роста).
 const SHOWCASE_HEIGHT := 2.0
 
-enum Screen { HOME, HEROES }
+enum Screen { HOME, HEROES, ITEMS }
 
 var selected_hero := ""
 var screen: Screen = Screen.HOME
@@ -52,6 +68,13 @@ var _stage_pivot: Node3D = null
 var _stage_hero: Node3D = null
 var _home: Control = null
 var _hero_screen: Control = null
+## Экран «Герои»: сетка или выбранный герой во весь экран.
+var _hero_grid: Control = null
+var _hero_detail: Control = null
+var _detail_open := false
+var _items_screen: MenuItems = null
+var _sidebar: MenuSidebar = null
+var _info_left: VBoxContainer = null
 var _nav_buttons := {}  # Screen -> Button
 var _info: VBoxContainer = null
 var _tooltip: PanelContainer = null
@@ -87,8 +110,15 @@ func _ready() -> void:
 	Game.chosen_enemies = []
 	_build_stage()
 	_build_vignette()
+	# Портреты рендерятся в отдельных маленьких 3D-сценах: нужны и сетке, и аватаркам.
+	for key in Game.HEROES:
+		_make_portrait(key)
 	_build_home()
 	_build_hero_screen()
+	_items_screen = MenuItems.new(self)
+	add_child(_items_screen)
+	_sidebar = MenuSidebar.new(self)
+	add_child(_sidebar)
 	_build_top_bar()
 	_build_tooltip()
 	_select_hero(selected_hero)
@@ -103,18 +133,71 @@ func _has_debug_args() -> bool:
 	return false
 
 
+## Переключает вкладку. «Герои» всегда открываются сеткой.
 func show_screen(target: Screen) -> void:
 	screen = target
+	_detail_open = false
 	_home.visible = target == Screen.HOME
 	_hero_screen.visible = target == Screen.HEROES
-	_tooltip.visible = false
+	_items_screen.visible = target == Screen.ITEMS
 	for key in _nav_buttons:
 		var button: Button = _nav_buttons[key]
 		button.add_theme_color_override("font_color", COLOR_GOLD if key == target else COLOR_DIM)
-	# На главной герой стоит правее, при выборе — по центру между сеткой и описанием.
-	var offset := -1.25 if target == Screen.HOME else -0.35
-	create_tween().tween_property(_stage_camera, "h_offset", offset, 0.45) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_refresh_hero_screen()
+
+
+## Герой во весь экран (из сетки).
+func open_hero(key: String) -> void:
+	_select_hero(key)
+	_detail_open = true
+	_refresh_hero_screen()
+
+
+func _refresh_hero_screen() -> void:
+	_hero_grid.visible = not _detail_open
+	_hero_detail.visible = _detail_open
+	_tooltip.visible = false
+	_frame_stage()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if screen == Screen.HEROES and _detail_open and event.is_action_pressed(&"ui_cancel"):
+		_detail_open = false
+		_refresh_hero_screen()
+		get_viewport().set_input_as_handled()
+
+
+## Камера подиума под текущий экран. На главной герой стоит справа от карточки матча;
+## на экране героя камера подъезжает, и герой стоит во весь рост между колонками.
+## В сетке и в предметах героя на подиуме нет.
+func _frame_stage() -> void:
+	var detail := screen == Screen.HEROES and _detail_open
+	_stage_pivot.visible = screen == Screen.HOME or detail
+	var camera_position := CAMERA_HOME
+	var fov := CAMERA_HOME_FOV
+	var offset := -1.25
+	if detail:
+		camera_position = STAGE_TARGET + (CAMERA_HOME - STAGE_TARGET).normalized() * CAMERA_DETAIL_DISTANCE
+		fov = CAMERA_DETAIL_FOV
+		# Сдвиг кадра, чтобы герой встал по центру свободного места между колонками.
+		var view := get_viewport_rect().size
+		var free_left := MenuSidebar.WIDTH + DETAIL_MARGIN + DETAIL_LEFT_WIDTH
+		var free_right := view.x - DETAIL_MARGIN - DETAIL_RIGHT_WIDTH
+		var units_per_pixel := 2.0 * CAMERA_DETAIL_DISTANCE * tan(deg_to_rad(fov) * 0.5) / maxf(view.y, 1.0)
+		offset = (view.x * 0.5 - (free_left + free_right) * 0.5) * units_per_pixel
+	var tween := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_stage_camera, "position", camera_position, 0.45)
+	tween.tween_property(_stage_camera, "fov", fov, 0.45)
+	tween.tween_property(_stage_camera, "h_offset", offset, 0.45)
+
+
+## Портрет героя (живая текстура 3D-сцены) или null.
+func portrait(key: String) -> Texture2D:
+	return _portraits.get(key)
+
+
+func hero_name(key: String) -> String:
+	return _heroes[key].unit_name if _heroes.has(key) else key
 
 
 func _select_hero(key: String) -> void:
@@ -174,9 +257,9 @@ func _build_stage() -> void:
 
 	_stage_camera = Camera3D.new()
 	_stage_camera.fov = 34.0
-	_stage_camera.position = Vector3(0.0, 1.45, -6.2)
+	_stage_camera.position = CAMERA_HOME
 	viewport.add_child(_stage_camera)
-	_stage_camera.look_at(Vector3(0.0, 1.0, 0.0))
+	_stage_camera.look_at(STAGE_TARGET)
 
 	# Тёплый верхний свет, холодная контровая подсветка, отблеск снизу.
 	var key_light := SpotLight3D.new()
@@ -347,7 +430,8 @@ func _build_vignette() -> void:
 func _build_top_bar() -> void:
 	var bar := Panel.new()
 	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	bar.offset_bottom = 62.0
+	bar.offset_left = MenuSidebar.WIDTH
+	bar.offset_bottom = TOP_BAR_HEIGHT
 	var style := _box(Color(0.03, 0.035, 0.04, 0.94), COLOR_PANEL_EDGE)
 	style.border_width_left = 0
 	style.border_width_right = 0
@@ -364,10 +448,10 @@ func _build_top_bar() -> void:
 
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 36)
-	_place(nav, Control.PRESET_CENTER_TOP, Rect2(-150.0, 13.0, 300.0, 36.0))
+	_place(nav, Control.PRESET_CENTER_TOP, Rect2(-230.0, 13.0, 460.0, 36.0))
 	nav.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_child(nav)
-	for entry in [[Screen.HOME, "ГЛАВНАЯ"], [Screen.HEROES, "ГЕРОИ"]]:
+	for entry in [[Screen.HOME, "ГЛАВНАЯ"], [Screen.HEROES, "ГЕРОИ"], [Screen.ITEMS, "ПРЕДМЕТЫ"]]:
 		var button := _flat_button(entry[1], 18)
 		var target: Screen = entry[0]
 		button.pressed.connect(func() -> void: show_screen(target))
@@ -398,7 +482,7 @@ func _build_home() -> void:
 	# Карточка матча слева.
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 22))
-	card.position = Vector2(40.0, 110.0)
+	card.position = Vector2(MenuSidebar.WIDTH + 40.0, 110.0)
 	card.custom_minimum_size = Vector2(430.0, 0.0)
 	_home.add_child(card)
 	var column := VBoxContainer.new()
@@ -464,60 +548,127 @@ func _build_hero_screen() -> void:
 	_hero_screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hero_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hero_screen)
+	_build_hero_grid()
+	_build_hero_detail()
 
-	var header := _label("ВЫБЕРИТЕ ГЕРОЯ", 30, COLOR_GOLD, _title_font)
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(header, Control.PRESET_CENTER_TOP, Rect2(-300.0, 76.0, 600.0, 40.0))
-	_hero_screen.add_child(header)
 
-	# Портреты рендерятся в отдельных маленьких 3D-сценах.
-	for key in Game.HEROES:
-		_make_portrait(key)
+## Сетка: строка на каждый атрибут, плитки одного размера, строки выровнены по длине.
+func _build_hero_grid() -> void:
+	_hero_grid = Control.new()
+	_hero_grid.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_screen.add_child(_hero_grid)
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.0, 0.0, 0.45)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_grid.add_child(shade)
 
-	# Сетка: три колонки атрибутов.
-	var grid_panel := PanelContainer.new()
-	grid_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 18))
-	grid_panel.position = Vector2(36.0, 132.0)
-	_hero_screen.add_child(grid_panel)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 16)
-	grid_panel.add_child(columns)
-	for attribute in [Hero.Attribute.STRENGTH, Hero.Attribute.AGILITY, Hero.Attribute.INTELLIGENCE]:
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 10)
-		columns.add_child(column)
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 8)
-		head.add_child(_attribute_dot(attribute, 14.0))
-		head.add_child(_label(ATTRIBUTE_NAMES[attribute], 16, ATTRIBUTE_COLORS[attribute], _title_font))
-		column.add_child(head)
-		var count := 0
-		for key in Game.HEROES:
-			if _heroes[key].primary_attribute == attribute:
-				column.add_child(_make_tile(key))
-				count += 1
-		# Пустое место — «скоро».
-		for i in maxi(0, 2 - count):
-			column.add_child(_make_locked_tile())
+	var area := CenterContainer.new()
+	area.set_anchors_preset(Control.PRESET_FULL_RECT)
+	area.offset_left = MenuSidebar.WIDTH
+	area.offset_top = TOP_BAR_HEIGHT
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_grid.add_child(area)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 14)
+	area.add_child(column)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	head.add_child(_label("ГЕРОИ", 30, COLOR_GOLD, _title_font))
+	var hint := _label("выберите героя", 15, COLOR_DIM)
+	hint.size_flags_vertical = Control.SIZE_SHRINK_END
+	head.add_child(hint)
+	column.add_child(head)
 
-	# Описание справа.
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 20))
+	column.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 14)
+	panel.add_child(rows)
+
+	var attributes := [Hero.Attribute.STRENGTH, Hero.Attribute.AGILITY, Hero.Attribute.INTELLIGENCE]
+	var by_attribute := {}
+	var slots := GRID_MIN_SLOTS
+	for attribute in attributes:
+		by_attribute[attribute] = Game.HEROES.keys().filter(
+			func(key: String) -> bool: return _heroes[key].primary_attribute == attribute)
+		slots = maxi(slots, by_attribute[attribute].size())
+	for attribute in attributes:
+		if rows.get_child_count() > 0:
+			rows.add_child(_separator())
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		rows.add_child(row)
+		var title := VBoxContainer.new()
+		title.custom_minimum_size.x = 150.0
+		title.alignment = BoxContainer.ALIGNMENT_CENTER
+		title.add_theme_constant_override("separation", 4)
+		var name_row := HBoxContainer.new()
+		name_row.add_theme_constant_override("separation", 8)
+		name_row.add_child(_attribute_dot(attribute, 14.0))
+		name_row.add_child(_label(ATTRIBUTE_NAMES[attribute], 17, ATTRIBUTE_COLORS[attribute], _title_font))
+		title.add_child(name_row)
+		title.add_child(_label(_heroes_count(by_attribute[attribute].size()), 13, COLOR_DIM))
+		row.add_child(title)
+		for key in by_attribute[attribute]:
+			row.add_child(_make_tile(key))
+		# Пустые места — «скоро».
+		for i in slots - by_attribute[attribute].size():
+			row.add_child(_make_locked_tile())
+
+
+## «1 герой», «3 героя», «5 героев».
+static func _heroes_count(count: int) -> String:
+	var tail := count % 100
+	var word := "героев"
+	if tail < 11 or tail > 14:
+		match count % 10:
+			1:
+				word = "герой"
+			2, 3, 4:
+				word = "героя"
+	return "%d %s" % [count, word]
+
+
+## Выбранный герой во весь экран: слева характеристики, справа способности и «Играть».
+func _build_hero_detail() -> void:
+	_hero_detail = Control.new()
+	_hero_detail.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hero_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_screen.add_child(_hero_detail)
+	var left_x := MenuSidebar.WIDTH + DETAIL_MARGIN
+
+	var back := _flat_button("‹  ВСЕ ГЕРОИ", 17)
+	back.position = Vector2(left_x - 8.0, TOP_BAR_HEIGHT + 16.0)
+	back.pressed.connect(func() -> void:
+		_detail_open = false
+		_refresh_hero_screen())
+	_hero_detail.add_child(back)
+
+	var left_panel := PanelContainer.new()
+	left_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 22))
+	left_panel.position = Vector2(left_x, TOP_BAR_HEIGHT + 64.0)
+	left_panel.custom_minimum_size = Vector2(DETAIL_LEFT_WIDTH, 0.0)
+	_hero_detail.add_child(left_panel)
+	_info_left = VBoxContainer.new()
+	_info_left.add_theme_constant_override("separation", 10)
+	left_panel.add_child(_info_left)
+
 	var info_panel := PanelContainer.new()
 	info_panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 22))
-	info_panel.custom_minimum_size = Vector2(434.0, 0.0)
-	_place(info_panel, Control.PRESET_TOP_RIGHT, Rect2(-470.0, 132.0, 434.0, 0.0))
-	_hero_screen.add_child(info_panel)
+	info_panel.custom_minimum_size = Vector2(DETAIL_RIGHT_WIDTH, 0.0)
+	_place(info_panel, Control.PRESET_TOP_RIGHT,
+		Rect2(-DETAIL_MARGIN - DETAIL_RIGHT_WIDTH, TOP_BAR_HEIGHT + 64.0, DETAIL_RIGHT_WIDTH, 0.0))
+	_hero_detail.add_child(info_panel)
 	_info = VBoxContainer.new()
 	_info.add_theme_constant_override("separation", 10)
 	info_panel.add_child(_info)
 
-	var back := _flat_button("‹  НАЗАД", 18)
-	_place(back, Control.PRESET_BOTTOM_LEFT, Rect2(44.0, -84.0, 160.0, 40.0))
-	back.pressed.connect(func() -> void: show_screen(Screen.HOME))
-	_hero_screen.add_child(back)
-
 	var play := _play_button(_start_game, "ИГРАТЬ", "")
 	_play_label = play.get_node("Sub") as Label
-	_hero_screen.add_child(play)
+	_hero_detail.add_child(play)
 	_build_match_options()
 
 
@@ -532,7 +683,7 @@ func _build_match_options() -> void:
 	# Нижний край — над кнопкой «Играть», растёт вверх по содержимому.
 	_place(panel, Control.PRESET_BOTTOM_RIGHT, Rect2(-420.0, -146.0, 380.0, 0.0))
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hero_screen.add_child(panel)
+	_hero_detail.add_child(panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	panel.add_child(column)
@@ -694,7 +845,7 @@ func _make_tile(key: String) -> Button:
 	name_label.offset_top = -23.0
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tile.add_child(name_label)
-	tile.pressed.connect(func() -> void: _select_hero(key))
+	tile.pressed.connect(func() -> void: open_hero(key))
 	_tiles[key] = tile
 	return tile
 
@@ -746,40 +897,50 @@ func _refresh_frame(tile: Button) -> void:
 
 
 func _fill_info(key: String) -> void:
-	for child in _info.get_children():
+	for child in _info_left.get_children() + _info.get_children():
 		child.queue_free()
 	var hero: Hero = _heroes[key]
 	var attribute_color: Color = ATTRIBUTE_COLORS[hero.primary_attribute]
 
-	_info.add_child(_label(hero.unit_name.to_upper(), 30, COLOR_TEXT, _title_font))
+	var title := _label(hero.unit_name.to_upper(), 34, COLOR_TEXT, _title_font)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size.x = DETAIL_LEFT_WIDTH - 44.0
+	_info_left.add_child(title)
 	var subtitle := HBoxContainer.new()
 	subtitle.add_theme_constant_override("separation", 8)
 	subtitle.add_child(_attribute_dot(hero.primary_attribute, 12.0))
 	subtitle.add_child(_label(ATTRIBUTE_NAMES[hero.primary_attribute].capitalize(), 15, attribute_color))
 	subtitle.add_child(_label("·  " + ("Дальний бой" if hero.is_ranged else "Ближний бой"), 15, COLOR_DIM))
-	_info.add_child(subtitle)
-	_info.add_child(_separator())
+	_info_left.add_child(subtitle)
+	_info_left.add_child(_separator())
 
-	# Атрибуты с приростом.
-	var attributes := HBoxContainer.new()
-	attributes.add_theme_constant_override("separation", 22)
+	# Атрибуты с приростом — столбиком.
+	_info_left.add_child(_label("АТРИБУТЫ", 15, COLOR_GOLD_DIM, _title_font))
+	var attributes := GridContainer.new()
+	attributes.columns = 3
+	attributes.add_theme_constant_override("h_separation", 10)
+	attributes.add_theme_constant_override("v_separation", 6)
 	for entry in [
 		[Hero.Attribute.STRENGTH, hero.get_strength(), hero.strength_gain],
 		[Hero.Attribute.AGILITY, hero.get_agility(), hero.agility_gain],
 		[Hero.Attribute.INTELLIGENCE, hero.get_intelligence(), hero.intelligence_gain],
 	]:
-		var box := HBoxContainer.new()
-		box.add_theme_constant_override("separation", 6)
-		box.add_child(_attribute_dot(entry[0], 10.0))
 		var main_color := COLOR_TEXT if entry[0] == hero.primary_attribute else COLOR_DIM
-		box.add_child(_label("%d" % roundi(entry[1]), 17, main_color))
-		box.add_child(_label("+%.1f" % entry[2], 13, COLOR_DIM))
-		attributes.add_child(box)
-	_info.add_child(attributes)
+		var name_box := HBoxContainer.new()
+		name_box.add_theme_constant_override("separation", 8)
+		name_box.custom_minimum_size.x = 150.0
+		name_box.add_child(_attribute_dot(entry[0], 10.0))
+		name_box.add_child(_label(ATTRIBUTE_NAMES[entry[0]].capitalize(), 14, main_color))
+		attributes.add_child(name_box)
+		attributes.add_child(_label("%d" % roundi(entry[1]), 17, main_color))
+		attributes.add_child(_label("+%.1f за уровень" % entry[2], 12, COLOR_DIM))
+	_info_left.add_child(attributes)
+	_info_left.add_child(_separator())
+	_info_left.add_child(_label("ХАРАКТЕРИСТИКИ", 15, COLOR_GOLD_DIM, _title_font))
 
 	var stats := GridContainer.new()
-	stats.columns = 4
-	stats.add_theme_constant_override("h_separation", 14)
+	stats.columns = 2
+	stats.add_theme_constant_override("h_separation", 40)
 	stats.add_theme_constant_override("v_separation", 4)
 	var rows := [
 		["Здоровье", "%d" % roundi(hero.get_max_health())],
@@ -792,30 +953,32 @@ func _fill_info(key: String) -> void:
 	for row in rows:
 		stats.add_child(_label(row[0], 13, COLOR_DIM))
 		stats.add_child(_label(row[1], 14, COLOR_TEXT))
-	_info.add_child(stats)
-	_info.add_child(_separator())
+	_info_left.add_child(stats)
 
 	_info.add_child(_label("СПОСОБНОСТИ", 15, COLOR_GOLD_DIM, _title_font))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
+	# Значки ужимаются, чтобы пять способностей тоже влезли в панель.
+	var count := maxi(hero.abilities.size(), 1)
+	var icon_size := minf(80.0, (DETAIL_RIGHT_WIDTH - 44.0 - 12.0 * (count - 1)) / count)
 	for i in hero.abilities.size():
-		row.add_child(_make_ability_icon(hero.abilities[i], i))
+		row.add_child(_make_ability_icon(hero.abilities[i], i, icon_size))
 	_info.add_child(row)
 	_info.add_child(_wrapped("Наведите на способность, чтобы прочитать описание.", 12, COLOR_DIM))
 
 
-func _make_ability_icon(ability: Ability, index: int) -> Control:
+func _make_ability_icon(ability: Ability, index: int, icon_size := 80.0) -> Control:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
 	var icon := AbilityIcon.new()
 	icon.ability = ability
 	icon.hotkey = HeroHud.ability_key(index)
-	icon.custom_minimum_size = Vector2(80.0, 80.0)
+	icon.custom_minimum_size = Vector2(icon_size, icon_size)
 	icon.mouse_entered.connect(func() -> void: _show_tooltip(ability, icon))
 	icon.mouse_exited.connect(func() -> void: _tooltip.visible = false)
 	column.add_child(icon)
 	var name_label := _wrapped(ability.display_name, 11, COLOR_TEXT)
-	name_label.custom_minimum_size.x = 80.0
+	name_label.custom_minimum_size.x = icon_size
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(name_label)
 	return column
