@@ -145,6 +145,9 @@ func _build_map() -> void:
 
 func _on_unit_added(node: Node) -> void:
 	var unit := node as Unit
+	# Здания стоят на своём ярусе (T3 и база — на плато); ходячие встают на землю сами.
+	if unit != null and unit.kind == Unit.Kind.BUILDING:
+		unit.position.y = Terrain.height_at(unit.position)
 	if unit != null and not unit.died.is_connected(Hero.on_unit_died):
 		unit.died.connect(Hero.on_unit_died)
 

@@ -185,16 +185,14 @@ static func landing_point(hero: Hero, point: Vector3) -> Vector3:
 	for ring in 3:
 		for step in 9:
 			var turn := 0.0 if step == 0 else (0.35 * ceilf(step / 2.0) * (1.0 if step % 2 == 1 else -1.0))
-			var candidate := center + side.rotated(Vector3.UP, turn) * (distance + ring * 1.0)
-			var on_mesh := NavigationServer3D.map_get_closest_point(map, candidate)
-			on_mesh.y = 0.0
+			var candidate := Terrain.on_ground(center + side.rotated(Vector3.UP, turn) * (distance + ring * 1.0))
+			var on_mesh := Terrain.on_ground(NavigationServer3D.map_get_closest_point(map, candidate))
 			if on_mesh.distance_to(candidate) > 0.2:
 				continue
 			if _is_free(hero, on_mesh):
 				return on_mesh
-	var fallback := NavigationServer3D.map_get_closest_point(map, center + side * distance)
-	fallback.y = 0.0
-	return fallback
+	var fallback := NavigationServer3D.map_get_closest_point(map, Terrain.on_ground(center + side * distance))
+	return Terrain.on_ground(fallback)
 
 
 static func _is_free(hero: Hero, point: Vector3) -> bool:

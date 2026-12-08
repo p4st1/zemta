@@ -461,7 +461,8 @@ func _next_path_point(point: Vector3) -> Vector3:
 	if not _has_navigation():
 		return point
 	if _repath_timer <= 0.0 or point.distance_to(_last_nav_target) > REPATH_DISTANCE:
-		_nav_agent.target_position = point
+		# Цель — на высоте рельефа: иначе сервер может взять точку соседнего яруса.
+		_nav_agent.target_position = Terrain.on_ground(point)
 		_last_nav_target = point
 		_repath_timer = REPATH_INTERVAL
 	return _nav_agent.get_next_path_position()
@@ -502,6 +503,7 @@ func _move_body() -> void:
 	if not _has_navigation():
 		if is_moving:
 			global_position += _desired_velocity * _delta
+		_stick_to_ground()
 		return
 	if is_dead:
 		return
@@ -509,6 +511,13 @@ func _move_body() -> void:
 		_step_by(_desired_velocity)
 	elif blocks_movement():
 		_separate()
+	_stick_to_ground()
+
+
+## Стоять на земле: после появления, телепорта, рывка — на высоте рельефа (ярусы).
+func _stick_to_ground() -> void:
+	if Terrain.is_ready():
+		global_position.y = Terrain.height_at(global_position)
 
 
 ## Шаг по навигационной сетке со скоростью velocity (за этот кадр), с твёрдыми

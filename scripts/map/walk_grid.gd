@@ -9,7 +9,7 @@ extends RefCounted
 ##   WalkGrid.state(point)            — INSIDE (заведомо проходимо), OUTSIDE (заведомо нет)
 ##                                      или EDGE (у кромки / сетки ещё нет — нужен точный запрос);
 ##   WalkGrid.closest_point(map, p)   — как NavigationServer3D.map_get_closest_point, но внутри
-##                                      проходимой земли — сразу p (высота 0).
+##                                      проходимой земли — сразу p (на высоте рельефа, Terrain).
 ##
 ## Навмеш печётся один раз при постройке карты (MapBuilder) и дальше не меняется;
 ## тогда же сетка и строится (build). До этого все запросы идут на сервер.
@@ -104,10 +104,11 @@ static func cell_walkable(point: Vector3) -> bool:
 	return _cells[row * SIZE + col] != 0
 
 
-## Ближайшая к point точка проходимой земли (на высоте юнитов).
+## Ближайшая к point точка проходимой земли (на высоте рельефа).
 static func closest_point(map: RID, point: Vector3) -> Vector3:
 	if state(point) == INSIDE:
-		return Vector3(point.x, 0.0, point.z)
-	var closest := NavigationServer3D.map_get_closest_point(map, point)
-	closest.y = 0.0
-	return closest
+		return Terrain.on_ground(point)
+	# Сервер ищет ближайшее в 3D: спрашиваем с высоты рельефа, чтобы у обрыва не
+	# «перескочить» на другой ярус.
+	var closest := NavigationServer3D.map_get_closest_point(map, Terrain.on_ground(point))
+	return Terrain.on_ground(closest)

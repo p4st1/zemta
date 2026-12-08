@@ -322,7 +322,7 @@ func _order_ability(ability: Ability, target_unit: Unit, target_point: Vector3) 
 	attack_target = null
 	order_target = null
 	current_cast = ability
-	ability.begin_cast(target_unit, _flat(target_point))
+	ability.begin_cast(target_unit, Terrain.on_ground(target_point))
 	_set_order(Order.CAST)
 	return true
 

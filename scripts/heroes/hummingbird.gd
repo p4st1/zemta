@@ -271,8 +271,7 @@ class FlowerBed extends Ability:
 			if i > 0:
 				var angle := start_angle + TAU * (i - 1) / maxf(count - 1, 1)
 				spot += Vector3(cos(angle), 0.0, sin(angle)) * RING_RADIUS
-			spot = NavigationServer3D.map_get_closest_point(map, spot)
-			spot.y = 0.0
+			spot = Terrain.on_ground(NavigationServer3D.map_get_closest_point(map, Terrain.on_ground(spot)))
 			var flower := Flower.new()
 			flower.caster = owner
 			flower.team = owner.team
@@ -495,7 +494,7 @@ class SwiftDash extends Ability:
 		while travelled <= distance + 0.001:
 			var probe := from + direction * minf(travelled, distance)
 			var closest := WalkGrid.closest_point(map, probe)
-			probe.y = 0.0
+			probe = Terrain.on_ground(probe)
 			if probe.distance_to(closest) > 0.15:
 				break
 			end = probe

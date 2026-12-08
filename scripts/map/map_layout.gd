@@ -103,6 +103,35 @@ const DAWN_CAMP_SPOTS := [
 ]
 const CAMP_CLEAR_RADIUS := 4.5
 
+# --- Ярусы ----------------------------------------------------------------------------
+# Три уровня земли: река внизу, обычная земля (линии, лес) и хай-граунд — плато баз
+# от T3 и глубже. Между уровнями — обрывы (круче, чем могут ходить юниты: навмеш их
+# выкидывает сам), спуститься можно только по пандусам: с баз — по линиям и двум лесным
+# тропам, в реку — коридорами на переправах.
+
+## Высота плато баз и дна реки (обычная земля — 0).
+const HIGH_GROUND := 2.4
+const RIVER_BED := -1.3
+## Плато — круг вокруг трона (T3 стоят у его кромки, обрыв — по бордюру базы) и площадка фонтана.
+const HIGH_GROUND_RADIUS := 23.0
+## Ширина обрыва плато и береговых обрывов реки.
+const CLIFF_WIDTH := 1.0
+const RIVER_CLIFF_WIDTH := 0.8
+## Пандус с плато: начинается чуть внутри кромки и идёт вниз на эту длину.
+const RAMP_INSET := 1.0
+const RAMP_LENGTH := 8.0
+## Спуск в реку: дно на этом расстоянии от середины русла, верх — на втором.
+const RIVER_RAMP_FROM := 2.0
+const RIVER_RAMP_TO := 6.5
+## Переправы: [положение вдоль русла (м от центра карты), полуширина коридора].
+## Мид, две лесные тропы к реке, верхняя и нижняя линии.
+const RIVER_CROSSINGS := [[0.0, 5.0], [39.6, 5.5], [-39.6, 5.5], [86.3, 5.0], [-86.3, 5.0]]
+
+enum Level { RIVER, GROUND, HIGH }
+
+## Пандусы с плато: [центр кромки (Vector2), направление вниз (Vector2), полуширина].
+static var _ramps: Array = []
+
 
 # --- Отражения --------------------------------------------------------------
 
@@ -242,6 +271,9 @@ static func is_tree_allowed(p: Vector3, margin := 0.0) -> bool:
 		return true
 	if is_in_base(p):
 		return false
+	# Не на склонах, обрывах и в коридорах к реке.
+	if absf(height_at(p)) > 0.05:
+		return false
 	if distance_to_lanes(p) <= LANE_WIDTH * 0.5 + margin:
 		return false
 	if distance_to_polyline(p, get_river_points()) <= RIVER_WIDTH * 0.5 + margin:
@@ -253,6 +285,120 @@ static func is_tree_allowed(p: Vector3, margin := 0.0) -> bool:
 		if flat_distance(p, spot) <= CAMP_CLEAR_RADIUS + margin:
 			return false
 	return true
+
+
+# --- Рельеф -------------------------------------------------------------------------------
+
+## Высота земли в точке (без кэша — для каждого кадра есть Terrain.height_at).
+static func height_at(p: Vector3) -> float:
+	return HIGH_GROUND * _high_ground_amount(p) + RIVER_BED * _river_amount(p)
+
+
+## Ярус по высоте: середина склона — граница.
+static func level_of(height: float) -> Level:
+	if height < RIVER_BED * 0.5:
+		return Level.RIVER
+	if height > HIGH_GROUND * 0.5:
+		return Level.HIGH
+	return Level.GROUND
+
+
+## 0..1: насколько точка поднята на плато базы (1 — наверху).
+static func _high_ground_amount(p: Vector3) -> float:
+	var point := Vector2(p.x, p.z)
+	var reach := HIGH_GROUND_RADIUS + RAMP_LENGTH + 4.0
+	var cliff := 0.0
+	var near := false
+	for team in [Unit.Team.DAWN, Unit.Team.DUSK]:
+		var core := get_core_position(team)
+		var fountain := get_fountain_position(team)
+		var to_core := point.distance_to(Vector2(core.x, core.z))
+		var to_fountain := point.distance_to(Vector2(fountain.x, fountain.z))
+		if to_core < reach:
+			near = true
+		cliff = maxf(cliff, _edge(HIGH_GROUND_RADIUS - to_core, CLIFF_WIDTH))
+		cliff = maxf(cliff, _edge(FOUNTAIN_CLEAR_RADIUS - to_fountain, CLIFF_WIDTH))
+	if not near:
+		return cliff
+	# Пандус: по своей оси линейно вниз, по бокам — такой же обрыв.
+	var result := cliff
+	for ramp: Array in _get_ramps():
+		var start: Vector2 = ramp[0]
+		var direction: Vector2 = ramp[1]
+		var along := (point - start).dot(direction)
+		if along < -3.0 or along > RAMP_LENGTH + 3.0:
+			continue
+		var side := absf((point - start).cross(direction))
+		var mask := clampf(1.0 - (side - float(ramp[2])) / CLIFF_WIDTH, 0.0, 1.0)
+		if mask <= 0.0:
+			continue
+		var slope := clampf(1.0 - along / RAMP_LENGTH, 0.0, 1.0)
+		result = lerpf(result, slope, mask)
+	return result
+
+
+## 0..1: насколько точка опущена в русло (1 — дно).
+static func _river_amount(p: Vector3) -> float:
+	# Русло — прямая z = x: расстояние до неё и положение вдоль неё.
+	var across := absf(p.z - p.x) / sqrt(2.0)
+	if across > RIVER_RAMP_TO + 1.0:
+		return 0.0
+	var along := (p.x + p.z) / sqrt(2.0)
+	var cliff := _edge(RIVER_WIDTH * 0.5 - across, RIVER_CLIFF_WIDTH)
+	var ramp := clampf((RIVER_RAMP_TO - across) / (RIVER_RAMP_TO - RIVER_RAMP_FROM), 0.0, 1.0)
+	var mask := 0.0
+	for crossing: Array in RIVER_CROSSINGS:
+		var center: float = crossing[0]
+		var half_width: float = crossing[1]
+		mask = maxf(mask, clampf(1.0 - (absf(along - center) - half_width) / RIVER_CLIFF_WIDTH, 0.0, 1.0))
+	return lerpf(cliff, ramp, mask)
+
+
+## Профиль обрыва: inside — насколько точка внутри кромки (м); 1 внутри, 0 снаружи.
+static func _edge(inside: float, width: float) -> float:
+	return clampf(inside / width + 0.5, 0.0, 1.0)
+
+
+## Пандусы обеих команд: где линии и лесные тропы базы пересекают кромку плато.
+static func _get_ramps() -> Array:
+	if not _ramps.is_empty():
+		return _ramps
+	var routes := []
+	for lane in [Lane.TOP, Lane.MID, Lane.BOT]:
+		routes.append([get_lane_points(lane), LANE_WIDTH * 0.5 + 0.5])
+	for i in [3, 4]:
+		routes.append([DAWN_JUNGLE_PATHS[i], JUNGLE_PATH_WIDTH * 0.5 + 0.5])
+	for route: Array in routes:
+		var exit: Variant = _circle_exit(route[0], DAWN_CORE, HIGH_GROUND_RADIUS - RAMP_INSET)
+		if exit == null:
+			continue
+		var start: Vector3 = exit[0]
+		var direction: Vector3 = exit[1]
+		for team in [Unit.Team.DAWN, Unit.Team.DUSK]:
+			var p := for_team(start, team)
+			var d := direction if team == Unit.Team.DAWN else -direction
+			_ramps.append([Vector2(p.x, p.z), Vector2(d.x, d.z).normalized(), route[1]])
+	return _ramps
+
+
+## Где ломаная впервые выходит из круга: [точка, направление отрезка] или null.
+static func _circle_exit(points: Array, center: Vector3, radius: float) -> Variant:
+	for i in points.size() - 1:
+		var a: Vector3 = points[i]
+		var b: Vector3 = points[i + 1]
+		if flat_distance(a, center) > radius or flat_distance(b, center) <= radius:
+			continue
+		# Бинарный поиск точки на кромке.
+		var lo := 0.0
+		var hi := 1.0
+		for k in 24:
+			var mid := (lo + hi) * 0.5
+			if flat_distance(a.lerp(b, mid), center) <= radius:
+				lo = mid
+			else:
+				hi = mid
+		return [a.lerp(b, lo), (b - a).normalized()]
+	return null
 
 
 # --- Геометрия ----------------------------------------------------------------------

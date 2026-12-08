@@ -491,7 +491,7 @@ class RockRoll extends Ability:
 		var map := owner.get_world_3d().navigation_map
 		var probe := owner.global_position + direction * PROBE_DISTANCE
 		var closest := WalkGrid.closest_point(map, probe)
-		probe.y = 0.0
+		probe = Terrain.on_ground(probe)
 		if probe.distance_to(closest) < 0.15:
 			return
 		var normal := (closest - probe).normalized()

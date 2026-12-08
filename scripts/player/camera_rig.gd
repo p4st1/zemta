@@ -111,10 +111,12 @@ func set_height(height: float, instant := true) -> void:
 		_update_camera_transform()
 
 
-## Точка на земле (y = 0) под экранной точкой, или null, если луч не попал в землю.
+## Точка на земле (с рельефом) под экранной точкой, или null, если луч не попал в землю.
 func screen_to_ground(screen_position: Vector2) -> Variant:
 	var origin := camera.project_ray_origin(screen_position)
 	var direction := camera.project_ray_normal(screen_position)
+	if Terrain.is_ready():
+		return Terrain.intersect_ray(origin, direction)
 	return Plane(Vector3.UP, 0.0).intersects_ray(origin, direction)
 
 

@@ -157,7 +157,7 @@ func _add_tree_layer(node_name: String, meshes: Array, crown_material: Material,
 	var transforms: Array[Transform3D] = []
 	var colors: Array[Color] = []
 	for i in indices:
-		var p := positions[i]
+		var p := Terrain.on_ground(positions[i])
 		var s := scales[i]
 		var yaw := fmod(p.x * 12.9898 + p.z * 78.233, TAU)
 		var stretch := 0.9 + 0.25 * absf(sin(p.x * 4.3 - p.z * 2.1))
@@ -245,6 +245,12 @@ func _build_ground_cover() -> void:
 			var p := _cell_center(x, z) + Vector3(_rng.randf_range(-0.25, 0.25), 0.0, _rng.randf_range(-0.25, 0.25))
 			if MapLayout.is_border(p):
 				continue
+			# На обрывах и крутых склонах ярусов ничего не растёт.
+			var ground := Terrain.height_at(p)
+			if absf(Terrain.height_at(p + Vector3(0.4, 0.0, 0.0)) - ground) \
+					+ absf(Terrain.height_at(p + Vector3(0.0, 0.0, 0.4)) - ground) > 0.15:
+				continue
+			p.y = ground
 			var side := clampf((p.z - p.x) / 30.0 * 0.5 + 0.5, 0.0, 1.0)
 			var roll := _rng.randf()
 			var in_forest := (f & F_FOREST) != 0

@@ -27,6 +27,8 @@ uniform float map_half = 80.0;
 uniform float border_width = 4.0;
 
 varying vec2 world_xz;
+varying vec3 world_normal;
+varying float world_y;
 
 // --- Шум ---------------------------------------------------------------------------------
 
@@ -208,7 +210,10 @@ vec3 stone_color(vec2 p, float team, out float seam) {
 // --- Шейдер ------------------------------------------------------------------------------
 
 void vertex() {
-	world_xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_xz = world.xz;
+	world_y = world.y;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
@@ -290,6 +295,18 @@ void fragment() {
 	col = mix(col, stone, base_mask);
 	roughness = mix(roughness, 0.8, base_mask);
 	ao *= 1.0 - seam * base_mask * 0.5;
+
+	// Обрывы ярусов — слоистый камень: у баз — камень плато своей команды, у реки — бурый.
+	float steep = smoothstep(0.18, 0.38, 1.0 - world_normal.y);
+	float strata = fbm(vec2(p.x + p.y, world_y * 6.0) * 0.9);
+	vec3 earth_rock = mix(vec3(0.36, 0.31, 0.25), vec3(0.52, 0.46, 0.36), strata);
+	vec3 base_rock = mix(vec3(0.55, 0.47, 0.36), vec3(0.24, 0.22, 0.30), team) * (0.75 + 0.4 * strata);
+	vec3 rock = mix(earth_rock, base_rock, base_mask);
+	rock *= 0.82 + 0.18 * sin(world_y * 18.0 + strata * 4.0);
+	col = mix(col, rock, steep);
+	roughness = mix(roughness, 0.9, steep);
+	// Верхняя кромка обрыва чуть светлее, подножие — в тени.
+	ao *= mix(1.0, 0.75, steep * (1.0 - smoothstep(-0.9, 1.6, world_y)));
 
 	// Край карты — густая тень под стеной леса.
 	float edge = max(abs(p.x), abs(p.y)) - (map_half - border_width);

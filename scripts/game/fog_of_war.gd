@@ -4,7 +4,8 @@ extends Node3D
 ##
 ## Карта делится на клетки 1×1 м. Каждый живой юнит команды «светит» на свою дальность
 ## обзора (vision_radius): из его клетки расходятся лучи, деревья их обрывают (за деревом
-## не видно, само дерево видно). Раз в UPDATE_INTERVAL сетка пересчитывается:
+## не видно, само дерево видно), а с нижнего яруса не видно верхний (из реки — берег,
+## снизу — плато базы; сверху вниз видно). Раз в UPDATE_INTERVAL сетка пересчитывается:
 ##
 ##   • враги (кроме зданий — их расположение известно) вне обзора прячутся
 ##     (Unit.set_hidden_by(&"fog")): их не видно, у них нет полосок, по ним нельзя кликнуть,
@@ -37,6 +38,8 @@ var texture_prev: ImageTexture = null
 
 var _units_root: Node = null
 var _block := PackedByteArray()
+## Ярус клетки (MapLayout.Level): лучи не поднимаются выше яруса смотрящего.
+var _level := PackedByteArray()
 var _vis := PackedByteArray()
 var _fogged := PackedByteArray()
 ## Лучи по радиусу (в целых метрах): [Array[PackedInt32Array] смещений, PackedInt32Array
@@ -73,6 +76,7 @@ func setup(p_team: Unit.Team, tree_positions: Array[Vector3], units_root: Node) 
 	team = p_team
 	_units_root = units_root
 	_build_blockers(tree_positions)
+	_build_levels()
 	# RGBA8, а не LA8: мини-карта (CanvasItem) у LA8 альфу не видит.
 	_fogged.resize(SIZE * SIZE * 4)
 	_fogged.fill(0)
@@ -122,7 +126,8 @@ func _recompute() -> void:
 		if unit.kind == Unit.Kind.BUILDING:
 			_reveal_static(unit, radius)
 		else:
-			_trace(_cell_of(unit.global_position), radius)
+			var cell := _cell_of(unit.global_position)
+			_trace(cell, radius, _level[cell])
 	var previous := texture_now
 	texture_now = texture_prev
 	texture_prev = previous
@@ -145,19 +150,22 @@ func _apply_to_unit(node: Node) -> void:
 		unit.set_hidden_by(&"fog", hidden)
 
 
-## Лучи из клетки base на radius метров; record — ещё и запомнить открытые клетки в _recorded
-## (через Variant-параметр Packed-массив копируется, поэтому копим в поле).
-func _trace(base: int, radius: float, record := false) -> void:
+## Лучи из клетки base на radius метров с яруса level; record — ещё и запомнить открытые
+## клетки в _recorded (через Variant-параметр Packed-массив копируется, поэтому копим в поле).
+func _trace(base: int, radius: float, level: int, record := false) -> void:
 	var template: Array = _template(roundi(radius))
 	var rays: Array = template[0]
 	var starts: PackedInt32Array = template[1]
 	var vis := _vis
 	var block := _block
+	var levels := _level
 	for r in rays.size():
 		var ray: PackedInt32Array = rays[r]
 		var from := starts[r]
 		for k in ray.size():
 			var i := base + ray[k]
+			if levels[i] > level:
+				break
 			vis[i * 4 + 3] = 0
 			if record:
 				_recorded.append(i)
@@ -170,7 +178,8 @@ func _reveal_static(unit: Unit, radius: float) -> void:
 	var key := unit.get_instance_id()
 	if not _static_cells.has(key):
 		_recorded = PackedInt32Array()
-		_trace(_cell_of(unit.global_position), radius, true)
+		var cell := _cell_of(unit.global_position)
+		_trace(cell, radius, _level[cell], true)
 		_static_cells[key] = _recorded
 		_recorded = PackedInt32Array()
 		return
@@ -226,6 +235,14 @@ func _build_blockers(tree_positions: Array[Vector3]) -> void:
 				var center := Vector2(ORIGIN + x + 0.5, ORIGIN + z + 0.5)
 				if center.distance_to(Vector2(p.x, p.z)) <= TREE_BLOCK_RADIUS:
 					_block[z * SIZE + x] = 1
+
+
+func _build_levels() -> void:
+	_level.resize(SIZE * SIZE)
+	for z in SIZE:
+		for x in SIZE:
+			var center := Vector3(ORIGIN + x + 0.5, 0.0, ORIGIN + z + 0.5)
+			_level[z * SIZE + x] = Terrain.level_at(center)
 
 
 static func _cell_of(point: Vector3) -> int:

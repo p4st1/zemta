@@ -34,8 +34,8 @@ const FOUNTAIN_FOOTPRINT := 1.8
 const NAV_CELL_SIZE := 0.25
 const NAV_AGENT_RADIUS := 0.5
 
-## Высота воды над землёй.
-const Y_RIVER := 0.10
+## Уровень воды: над дном реки (MapLayout.RIVER_BED) — юниты бредут по колено.
+const Y_RIVER := MapLayout.RIVER_BED + 0.35
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
@@ -55,6 +55,7 @@ var _tree_scales: Array[float] = []
 
 func build() -> void:
 	_rng.seed = tree_seed
+	Terrain.build()
 	_build_ground()
 	_build_river()
 	_place_trees()
@@ -102,9 +103,9 @@ func _build_ground() -> void:
 	material.set_shader_parameter("map_half", MapLayout.MAP_HALF)
 	material.set_shader_parameter("border_width", MapLayout.BORDER_WIDTH)
 
-	var mesh := PlaneMesh.new()
-	mesh.size = Vector2.ONE * (MapLayout.MAP_HALF * 2.0 + 60.0)
-	_add_flat_mesh("Ground", mesh, material, Transform3D.IDENTITY)
+	var ground := _add_flat_mesh("Ground", Terrain.build_mesh(), material, Transform3D.IDENTITY)
+	# Обрывы плато и берегов отбрасывают тень.
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 ## Вода — одна полоса вдоль русла с шейдером water.gdshader (кромку он вырезает сам).
@@ -185,25 +186,27 @@ func _bake_navigation() -> void:
 	navmesh.agent_max_slope = 30.0
 
 	var source := NavigationMeshSourceGeometryData3D.new()
-	# Проходимая земля — квадрат внутри стены деревьев по краю (два треугольника).
-	var h := MapLayout.MAP_HALF - MapLayout.BORDER_WIDTH
-	source.add_faces(PackedVector3Array([
-		Vector3(-h, 0.0, -h), Vector3(h, 0.0, -h), Vector3(h, 0.0, h),
-		Vector3(-h, 0.0, -h), Vector3(h, 0.0, h), Vector3(-h, 0.0, h),
-	]), Transform3D.IDENTITY)
+	# Проходимая земля — рельеф внутри стены деревьев по краю. Обрывы круче agent_max_slope,
+	# навмеш их не берёт: между ярусами ходят только по пандусам.
+	source.add_faces(Terrain.navigation_faces(MapLayout.MAP_HALF - MapLayout.BORDER_WIDTH),
+		Transform3D.IDENTITY)
 
 	for p in tree_positions:
 		if not MapLayout.is_border(p):
-			source.add_projected_obstruction(_circle(p, TREE_OBSTACLE_RADIUS), -1.0, 6.0, false)
+			source.add_projected_obstruction(_circle(p, TREE_OBSTACLE_RADIUS), -3.0, 9.0, false)
 
 	for team in [Unit.Team.DAWN, Unit.Team.DUSK]:
 		for tower in MapLayout.get_towers(team):
-			source.add_projected_obstruction(_circle(tower.position, TOWER_FOOTPRINT), -1.0, 6.0, false)
-		source.add_projected_obstruction(_circle(MapLayout.get_core_position(team), CORE_FOOTPRINT), -1.0, 6.0, false)
-		source.add_projected_obstruction(_circle(MapLayout.get_fountain_position(team), FOUNTAIN_FOOTPRINT), -1.0, 6.0, false)
+			source.add_projected_obstruction(_circle(tower.position, TOWER_FOOTPRINT), -3.0, 9.0, false)
+		source.add_projected_obstruction(_circle(MapLayout.get_core_position(team), CORE_FOOTPRINT), -3.0, 9.0, false)
+		source.add_projected_obstruction(_circle(MapLayout.get_fountain_position(team), FOUNTAIN_FOOTPRINT), -3.0, 9.0, false)
 
 	NavigationServer3D.bake_from_source_geometry_data_async(navmesh, source,
 		func() -> void: _on_navigation_baked.call_deferred(navmesh))
+
+
+func _exit_tree() -> void:
+	Terrain.clear()
 
 
 func _on_navigation_baked(navmesh: NavigationMesh) -> void:
@@ -216,7 +219,7 @@ func _on_navigation_baked(navmesh: NavigationMesh) -> void:
 	# Регион и карта навигации собираются асинхронно (в фоновых потоках) —
 	# ждём, пока заведомо проходимая точка (центр мида) начнёт находиться на карте,
 	# иначе запросы пути вернут пустоту.
-	var probe := Vector3(1.0, 0.0, -1.0)
+	var probe := Terrain.on_ground(Vector3(1.0, 0.0, -1.0))
 	for i in 600:
 		await get_tree().physics_frame
 		# Сравниваем по плоскости: поверхность сетки чуть приподнята над землёй.
