@@ -37,7 +37,7 @@ var game: Game = null
 var is_paused := false
 var is_finished := false
 
-var _font: SystemFont = null
+var _font: Font = null
 var _dim: ColorRect = null
 var _pause_panel: Control = null
 var _end_panel: Control = null
@@ -53,9 +53,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = SystemFont.new()
-	_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
-	_font.font_weight = 600
+	_font = UiFonts.title()
 
 	_dim = ColorRect.new()
 	_dim.color = Color(0, 0, 0, 0.55)

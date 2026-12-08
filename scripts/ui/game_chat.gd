@@ -58,7 +58,7 @@ static var typing := false
 
 var game: Game = null
 
-var _font: SystemFont = null
+var _font: Font = null
 ## Строки: {parts: [[текст, цвет], ...], age}. Старые не удаляются, пока их не вытеснят
 ## новые (MAX_LINES): при открытом вводе их снова видно.
 var _messages: Array[Dictionary] = []
@@ -77,9 +77,7 @@ func setup(p_game: Game) -> void:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = SystemFont.new()
-	_font.font_names = PackedStringArray(["Helvetica Neue", "Arial"])
-	_font.font_weight = 600
+	_font = UiFonts.bold()
 	_input = _build_input()
 	add_child(_input)
 

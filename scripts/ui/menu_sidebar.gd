@@ -364,7 +364,7 @@ class Avatar extends Control:
 			draw_colored_polygon(points, Color.WHITE, uvs, texture)
 		else:
 			draw_circle(center, radius, background.darkened(0.3) if dimmed else background)
-			var font := ThemeDB.fallback_font
+			var font := UiFonts.bold()
 			var font_size := int(radius * 0.85)
 			var text_size := font.get_string_size(initials, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 			var color := Color(1, 1, 1, 0.55 if dimmed else 0.92)

@@ -58,7 +58,7 @@ enum Screen { HOME, HEROES, ITEMS }
 var selected_hero := ""
 var screen: Screen = Screen.HOME
 
-var _title_font: SystemFont = null
+var _title_font: Font = null
 var _heroes := {}  # ключ -> Hero (экземпляр для портрета: из него берём данные)
 var _portraits := {}  # ключ -> ViewportTexture
 var _tiles := {}  # ключ -> Button
@@ -99,9 +99,7 @@ func _ready() -> void:
 		return
 	# Сохранённые настройки (окно, разрешение) — один раз при запуске игры.
 	Settings.ensure_loaded(get_window())
-	_title_font = SystemFont.new()
-	_title_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
-	_title_font.font_weight = 600
+	_title_font = UiFonts.title()
 
 	selected_hero = Game.chosen_hero if Game.HEROES.has(Game.chosen_hero) else Game.DEFAULT_HERO
 	selected_mode = Game.MODE_2V2 if Game.chosen_mode == Game.MODE_2V2 else Game.MODE_1V1
@@ -977,7 +975,15 @@ func _make_ability_icon(ability: Ability, index: int, icon_size := 80.0) -> Cont
 	icon.mouse_entered.connect(func() -> void: _show_tooltip(ability, icon))
 	icon.mouse_exited.connect(func() -> void: _tooltip.visible = false)
 	column.add_child(icon)
-	var name_label := _wrapped(ability.display_name, 11, COLOR_TEXT)
+	# Длинное слово не рвём посередине: уменьшаем кегль, пока оно не влезет в ширину значка.
+	var name_size := 11
+	var longest := 0.0
+	for word in ability.display_name.split(" ", false):
+		longest = maxf(longest, UiFonts.body().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x)
+	while name_size > 8 and longest > icon_size - 2.0:
+		longest *= float(name_size - 1) / name_size
+		name_size -= 1
+	var name_label := _wrapped(ability.display_name, name_size, COLOR_TEXT)
 	name_label.custom_minimum_size.x = icon_size
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(name_label)
@@ -1222,7 +1228,7 @@ class AbilityIcon extends Control:
 		var edge := MainMenu.COLOR_GOLD if ability.is_ultimate else Color(0.35, 0.33, 0.3)
 		draw_rect(rect, edge, false, 2.0)
 		if not hotkey.is_empty():
-			var font := ThemeDB.fallback_font
+			var font := UiFonts.bold()
 			draw_rect(Rect2(2, 2, 18, 18), Color(0, 0, 0, 0.7))
 			draw_string(font, Vector2(6, 16), hotkey, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color.WHITE)
 

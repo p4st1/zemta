@@ -43,7 +43,7 @@ var tab: Tab = Tab.GRAPHICS
 ## Действие, для которого ждём новую клавишу (&"" — не ждём).
 var capturing: StringName = &""
 
-var _title_font: SystemFont = null
+var _title_font: Font = null
 var _tab_buttons := {}  # Tab -> Button
 var _pages := {}  # Tab -> Control
 var _mode_option: OptionButton = null
@@ -77,9 +77,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_title_font = SystemFont.new()
-	_title_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
-	_title_font.font_weight = 600
+	_title_font = UiFonts.title()
 
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)

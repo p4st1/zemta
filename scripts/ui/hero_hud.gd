@@ -82,7 +82,9 @@ var controller: PlayerController = null
 
 var _font: Font = null
 ## Заголовочный шрифт (как в меню): имена, подписи разделов.
-var _title_font: SystemFont = null
+var _title_font: Font = null
+## Цифры: таймер, золото, полоски, перезарядки, заряды.
+var _numbers_font: Font = null
 ## Живая 3D-модель героя в окошке портрета.
 var _portrait: HeroPortrait = null
 ## Магазин: кнопка над золотом и окно со списком предметов.
@@ -126,10 +128,9 @@ func setup(p_hero: Hero, p_controller: PlayerController) -> void:
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = ThemeDB.fallback_font
-	_title_font = SystemFont.new()
-	_title_font.font_names = PackedStringArray(["Copperplate", "Optima", "Georgia", "serif"])
-	_title_font.font_weight = 600
+	_font = UiFonts.body()
+	_title_font = UiFonts.title()
+	_numbers_font = UiFonts.numbers()
 
 	# Сама панель «ловит» мышь, чтобы клик по ней не отправлял героя идти.
 	_panel = Control.new()
@@ -310,12 +311,12 @@ func _draw_top_bar() -> void:
 		var x := rect.end.x + CARD_GAP + i * (CARD_SIZE.x + CARD_GAP)
 		_draw_hero_card(dusk[i], Rect2(Vector2(x, CARD_TOP), CARD_SIZE))
 	var center := rect.get_center()
-	_text_centered_on(self, Game.format_time(game.match_time), Vector2(center.x, 36.0), 22, COLOR_TEXT)
+	_text_centered_on(self, Game.format_time(game.match_time), Vector2(center.x, 36.0), 22, COLOR_TEXT, _numbers_font)
 	var score := _team_kills()
 	_text_centered_on(self, "ЗАРЯ", Vector2(rect.position.x + 38.0, 19.0), 11, COLOR_DAWN, _title_font)
-	_text_centered_on(self, str(score[Unit.Team.DAWN]), Vector2(rect.position.x + 38.0, 44.0), 22, COLOR_TEXT)
+	_text_centered_on(self, str(score[Unit.Team.DAWN]), Vector2(rect.position.x + 38.0, 44.0), 22, COLOR_TEXT, _numbers_font)
 	_text_centered_on(self, "МГЛА", Vector2(rect.end.x - 38.0, 19.0), 11, COLOR_DUSK, _title_font)
-	_text_centered_on(self, str(score[Unit.Team.DUSK]), Vector2(rect.end.x - 38.0, 44.0), 22, COLOR_TEXT)
+	_text_centered_on(self, str(score[Unit.Team.DUSK]), Vector2(rect.end.x - 38.0, 44.0), 22, COLOR_TEXT, _numbers_font)
 
 
 ## Карточка героя в верхней панели: живой портрет, уровень, здоровье и мана;
@@ -349,7 +350,7 @@ func _draw_hero_card(other: Hero, rect: Rect2) -> void:
 
 	if other.is_dead:
 		draw_rect(rect, Color(0, 0, 0, 0.35))
-		_draw_text_centered(self, _font, str(ceili(other.respawn_time_left)), rect.get_center() + Vector2(0, 7.0), 20,
+		_draw_text_centered(self, _numbers_font, str(ceili(other.respawn_time_left)), rect.get_center() + Vector2(0, 7.0), 20,
 				COLOR_MESSAGE)
 
 	# Здоровье и мана под карточкой.
@@ -450,7 +451,7 @@ func _draw_stash() -> void:
 		item.draw_icon(self, rect)
 		draw_rect(rect, COLOR_PANEL_EDGE.lightened(0.2), false, 1.0)
 		if item.is_consumable:
-			_draw_count(self, _font, rect, item.charges, 10)
+			_draw_count(self, _numbers_font, rect, item.charges, 10)
 
 
 func _draw_message() -> void:
@@ -577,17 +578,17 @@ func _draw_portrait(canvas: Control) -> void:
 	var progress := hero.get_level_progress()
 	if progress > 0.0:
 		canvas.draw_arc(level_center, 15.5, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, COLOR_XP, 3.0, true)
-	_text_centered_on(canvas, str(hero.level), level_center + Vector2(0, 5.5), 16, COLOR_TEXT)
+	_text_centered_on(canvas, str(hero.level), level_center + Vector2(0, 5.5), 16, COLOR_TEXT, _numbers_font)
 	if hero.skill_points > 0:
 		var points_center := Vector2(rect.position.x + 6.0, rect.end.y - 6.0)
 		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
 		canvas.draw_circle(points_center, 13.0 + pulse, COLOR_LEARN)
-		_text_centered_on(canvas, "+%d" % hero.skill_points, points_center + Vector2(0, 4.5), 12, Color.BLACK)
+		_text_centered_on(canvas, "+%d" % hero.skill_points, points_center + Vector2(0, 4.5), 12, Color.BLACK, _numbers_font)
 
 	# Смерть — затемнение и отсчёт до возрождения.
 	if hero.is_dead:
 		canvas.draw_rect(rect, Color(0, 0, 0, 0.5))
-		_draw_text_centered(canvas, _font, str(ceili(hero.respawn_time_left)), rect.get_center() + Vector2(0, 12), 36,
+		_draw_text_centered(canvas, _numbers_font, str(ceili(hero.respawn_time_left)), rect.get_center() + Vector2(0, 12), 36,
 				COLOR_MESSAGE)
 
 
@@ -618,7 +619,7 @@ func _draw_stats(canvas: Control) -> void:
 	]
 	for row in rows:
 		canvas.draw_string(_font, Vector2(x, y), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COLOR_DIM)
-		canvas.draw_string(_font, Vector2(x, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, STATS_WIDTH, 13, COLOR_TEXT)
+		canvas.draw_string(_numbers_font, Vector2(x, y), row[1], HORIZONTAL_ALIGNMENT_RIGHT, STATS_WIDTH, 13, COLOR_TEXT)
 		y += 20.0
 	y += 4.0
 	canvas.draw_line(Vector2(x, y - 12.0), Vector2(x + STATS_WIDTH, y - 12.0), Color(COLOR_PANEL_EDGE, 0.6), 1.0)
@@ -635,7 +636,7 @@ func _draw_stats(canvas: Control) -> void:
 		canvas.draw_circle(dot, 6.0, (ATTRIBUTE_COLORS[i] as Color).darkened(0.4))
 		canvas.draw_circle(dot, 4.0, ATTRIBUTE_COLORS[i])
 		_text_centered_on(canvas, str(floori(values[i])), Vector2(dot.x, y + 34.0), 15,
-				COLOR_TEXT if is_primary else Color(0.8, 0.8, 0.78))
+				COLOR_TEXT if is_primary else Color(0.8, 0.8, 0.78), _numbers_font)
 
 
 ## Золото в правом нижнем углу; над ним — кнопки магазина и курьера.
@@ -647,7 +648,7 @@ func _draw_gold_box() -> void:
 	draw_circle(coin, 11.0, COLOR_GOLD.darkened(0.35))
 	draw_circle(coin, 9.0, COLOR_GOLD)
 	draw_circle(coin, 5.5, COLOR_GOLD.darkened(0.2))
-	draw_string(_font, Vector2(rect.position.x + 46.0, rect.get_center().y + 9.0), str(hero.gold),
+	draw_string(_numbers_font, Vector2(rect.position.x + 46.0, rect.get_center().y + 9.0), str(hero.gold),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COLOR_GOLD)
 
 
@@ -663,7 +664,7 @@ func _draw_score_box() -> void:
 	for i in columns.size():
 		var center_x := rect.position.x + cell * (i + 0.5)
 		_text_centered_on(self, columns[i][0], Vector2(center_x, rect.position.y + 17.0), 10, COLOR_XP, _title_font)
-		_text_centered_on(self, columns[i][1], Vector2(center_x, rect.position.y + 39.0), 17, COLOR_TEXT)
+		_text_centered_on(self, columns[i][1], Vector2(center_x, rect.position.y + 39.0), 17, COLOR_TEXT, _numbers_font)
 		_text_centered_on(self, columns[i][2], Vector2(center_x, rect.position.y + 51.0), 9, COLOR_DIM)
 	draw_line(Vector2(rect.position.x + cell, rect.position.y + 10.0), Vector2(rect.position.x + cell, rect.end.y - 10.0),
 			Color(COLOR_PANEL_EDGE, 0.7), 1.0)
@@ -682,11 +683,11 @@ func _draw_resource_bar(canvas: Control, rect: Rect2, color: Color, value: float
 		canvas.draw_rect(Rect2(fill.position, Vector2(fill.size.x, 1.0)), Color(1, 1, 1, 0.25))
 	canvas.draw_rect(rect.grow(1.0), COLOR_PANEL_EDGE.darkened(0.2), false, 1.0)
 	var size := 12 if rect.size.y >= 16.0 else 10
-	var baseline := rect.position.y + rect.size.y * 0.5 + (_font.get_ascent(size) - _font.get_descent(size)) * 0.5
-	_draw_text_centered(canvas, _font, "%d / %d" % [floori(value), roundi(max_value)], Vector2(rect.get_center().x, baseline),
+	var baseline := rect.position.y + rect.size.y * 0.5 + (_numbers_font.get_ascent(size) - _numbers_font.get_descent(size)) * 0.5
+	_draw_text_centered(canvas, _numbers_font, "%d / %d" % [floori(value), roundi(max_value)], Vector2(rect.get_center().x, baseline),
 			size, Color.WHITE)
 	if regen > 0.0:
-		canvas.draw_string(_font, Vector2(rect.end.x - 50.0, baseline), "+%.1f" % regen, HORIZONTAL_ALIGNMENT_RIGHT,
+		canvas.draw_string(_numbers_font, Vector2(rect.end.x - 50.0, baseline), "+%.1f" % regen, HORIZONTAL_ALIGNMENT_RIGHT,
 				46.0, size - 1, Color(1, 1, 1, 0.75))
 
 
@@ -807,7 +808,7 @@ class AbilitySlot extends Control:
 		# Перезарядка — тёмный «циферблат» и секунды.
 		if ability.is_on_cooldown():
 			_draw_cooldown(rect, ability.get_cooldown_fraction())
-			HeroHud._draw_text_centered(self, font, str(ceili(ability.cooldown_left)), rect.get_center() + Vector2(0, 8),
+			HeroHud._draw_text_centered(self, hud._numbers_font, str(ceili(ability.cooldown_left)), rect.get_center() + Vector2(0, 8),
 					22, Color.WHITE)
 
 		# Заряды — число в правом верхнем углу и полоска до следующего заряда.
@@ -815,7 +816,7 @@ class AbilitySlot extends Control:
 		if learned and charges >= 0:
 			var badge := Rect2(size.x - 17, 1, 16, 15)
 			draw_rect(badge, Color(0, 0, 0, 0.75))
-			HeroHud._draw_text_centered(self, font, str(charges), badge.get_center() + Vector2(0, 4), 12,
+			HeroHud._draw_text_centered(self, hud._numbers_font, str(charges), badge.get_center() + Vector2(0, 4), 12,
 					HeroHud.COLOR_LEARN if charges > 0 else Color(0.9, 0.4, 0.35))
 			var progress := ability.get_charge_progress()
 			if progress < 1.0:
@@ -928,10 +929,10 @@ class ItemSlot extends Control:
 				draw_rect(Rect2(0, 0, size.x, size.y * item.get_cooldown_fraction()), Color(0, 0, 0, 0.6))
 			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.lightened(0.2), false, 1.5)
 			if item.is_on_cooldown():
-				HeroHud._draw_text_centered(self, hud._font, str(ceili(item.cooldown_left)),
+				HeroHud._draw_text_centered(self, hud._numbers_font, str(ceili(item.cooldown_left)),
 						rect.get_center() + Vector2(0, 7), 18, Color.WHITE)
 			if item.is_consumable:
-				HeroHud._draw_count(self, hud._font, rect, item.charges, 11)
+				HeroHud._draw_count(self, hud._numbers_font, rect, item.charges, 11)
 		# Клавиша — в левом верхнем углу.
 		var key_text := item_key()
 		var key_width := maxf(12.0, hud._font.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 5.0)
