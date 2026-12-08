@@ -1,26 +1,29 @@
 class_name GameCursor
 extends RefCounted
-## Курсоры игры, нарисованные в коде, нужного размера (Settings.cursor_size).
+## Курсоры игры нужного размера (Settings.cursor_size).
 ##
-##   стрелка — обычный курсор (CURSOR_ARROW);
-##   прицел  — выбор цели атаки или способности (CURSOR_CROSS).
+##   жёлтая латная перчатка  — обычный курсор (CURSOR_ARROW);
+##   красная латная перчатка — выбор цели атаки (ATTACK_SHAPE, см. attack_shape());
+##   прицел                  — выбор цели способности или предмета (CURSOR_CROSS).
 ##
 ## Размер 0 — системные курсоры, как в ОС. Остальные — SIZES[i] пикселей.
-## Картинки рисуются по формам (контур + заливка) со сглаживанием 4×4.
+## Перчатки — картинки 256×256 из assets/ui/cursors, уменьшаются под размер;
+## прицел рисуется по формам (контур + заливка) со сглаживанием 4×4.
 
 const SIZE_NAMES: Array[String] = ["Системный", "Обычный", "Большой", "Очень большой"]
 const SIZES: Array[int] = [0, 32, 48, 64]
 
-const FILL := Color(0.96, 0.90, 0.74)
-const FILL_DARK := Color(0.80, 0.66, 0.40)
+const HAND_DEFAULT := "res://assets/ui/cursors/cursor_default.png"
+const HAND_ATTACK := "res://assets/ui/cursors/cursor_attack.png"
+## Кончик пальца перчатки — доля стороны картинки (в 256×256 это ~(6, 6)).
+const HAND_HOTSPOT := Vector2(6.0, 6.0) / 256.0
+## Форма курсора под атаку. Своей формы для атаки в Godot нет, берём ту, что больше
+## нигде не используется; в системном режиме атака показывается прицелом.
+const ATTACK_SHAPE := Input.CURSOR_HELP
+
 const OUTLINE := Color(0.07, 0.05, 0.03)
 const TARGET := Color(0.95, 0.30, 0.24)
 
-## Стрелка в единицах 32×32: остриё в (1, 1).
-const ARROW := [
-	Vector2(1, 1), Vector2(1, 24), Vector2(6.5, 18.5), Vector2(11, 28.5),
-	Vector2(15, 26.6), Vector2(10.6, 17.4), Vector2(18.5, 17.4),
-]
 const SUPERSAMPLE := 4
 
 
@@ -31,28 +34,27 @@ static func apply(size_index: int) -> void:
 	var pixels: int = SIZES[clampi(size_index, 0, SIZES.size() - 1)]
 	if pixels <= 0:
 		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+		Input.set_custom_mouse_cursor(null, ATTACK_SHAPE)
 		Input.set_custom_mouse_cursor(null, Input.CURSOR_CROSS)
 		return
-	var scale := pixels / 32.0
-	Input.set_custom_mouse_cursor(make_arrow(pixels), Input.CURSOR_ARROW, Vector2(1, 1) * scale)
+	var hotspot := (HAND_HOTSPOT * pixels).round()
+	Input.set_custom_mouse_cursor(make_hand(HAND_DEFAULT, pixels), Input.CURSOR_ARROW, hotspot)
+	Input.set_custom_mouse_cursor(make_hand(HAND_ATTACK, pixels), ATTACK_SHAPE, hotspot)
 	Input.set_custom_mouse_cursor(make_target(pixels), Input.CURSOR_CROSS, Vector2(pixels, pixels) * 0.5)
 
 
-## Стрелка: светлая заливка с тёплым низом и тёмный контур.
-static func make_arrow(pixels: int) -> Image:
-	var scale := pixels / 32.0
-	var polygon := PackedVector2Array()
-	for point: Vector2 in ARROW:
-		polygon.append(point * scale)
-	var border := 1.6 * scale
-	return _render(pixels, func(p: Vector2) -> Color:
-		var inside := Geometry2D.is_point_in_polygon(p, polygon)
-		var edge := _distance_to_outline(p, polygon)
-		if inside and edge > border:
-			return FILL.lerp(FILL_DARK, clampf(p.y / (28.0 * scale), 0.0, 1.0) * 0.8)
-		if inside or edge < border * 0.6:
-			return OUTLINE
-		return Color(0, 0, 0, 0))
+## Форма курсора для выбора цели атаки: красная перчатка, а у системных — прицел.
+static func attack_shape() -> Input.CursorShape:
+	return Input.CURSOR_CROSS if Settings.cursor_size <= 0 else ATTACK_SHAPE
+
+
+## Перчатка из файла path, уменьшенная до pixels×pixels.
+static func make_hand(path: String, pixels: int) -> Image:
+	var image: Image = (load(path) as Texture2D).get_image()
+	image.decompress()
+	image.convert(Image.FORMAT_RGBA8)
+	image.resize(pixels, pixels, Image.INTERPOLATE_LANCZOS)
+	return image
 
 
 ## Прицел: красное кольцо с четырьмя чёрточками и точкой в центре, всё в тёмной обводке.
@@ -94,11 +96,3 @@ static func _render(pixels: int, shade: Callable) -> Image:
 				image.set_pixel(x, y, Color(sum.r / sum.a, sum.g / sum.a, sum.b / sum.a, sum.a / samples))
 	return image
 
-
-static func _distance_to_outline(p: Vector2, polygon: PackedVector2Array) -> float:
-	var best := INF
-	for i in polygon.size():
-		var a := polygon[i]
-		var b := polygon[(i + 1) % polygon.size()]
-		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
-	return best

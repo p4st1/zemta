@@ -74,7 +74,7 @@ const KEY_NAMES := {
 
 static var fullscreen := false
 static var resolution := DEFAULT_RESOLUTION
-static var cursor_size := 0
+static var cursor_size := 1
 static var keys := default_keys()
 static var auto_attack := true
 static var edge_pan := true

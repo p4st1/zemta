@@ -391,7 +391,7 @@ func _refresh() -> void:
 		_show_volume(property, volume)
 	_cursor_option.select(Settings.cursor_size)
 	var pixels: int = GameCursor.SIZES[Settings.cursor_size]
-	_cursor_preview.texture = ImageTexture.create_from_image(GameCursor.make_arrow(pixels)) if pixels > 0 else null
+	_cursor_preview.texture = ImageTexture.create_from_image(GameCursor.make_hand(GameCursor.HAND_DEFAULT, pixels)) if pixels > 0 else null
 
 
 func _on_mode_selected(index: int) -> void:

@@ -210,7 +210,7 @@ func _handle_key(event: InputEventKey) -> void:
 		&"attack":
 			cancel_targeting()
 			targeting = Targeting.ATTACK
-			Input.set_default_cursor_shape(Input.CURSOR_CROSS)
+			Input.set_default_cursor_shape(GameCursor.attack_shape())
 			targeting_changed.emit(-1)
 			get_viewport().set_input_as_handled()
 			return
