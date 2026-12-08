@@ -28,6 +28,9 @@ static var chosen_mode := MODE_1V1
 static var chosen_ally := ""
 ## Противники (ключи HEROES), заранее выпавшие в меню. Пусто — случайные (или из --enemy=a,b).
 static var chosen_enemies: Array = []
+## Стартовый закуп со стадии стратегии (ид предметов по порядку): покупается герою игрока
+## на старте матча из его стартового золота.
+static var chosen_items: Array = []
 
 const MODE_1V1 := "1v1"
 const MODE_2V2 := "2v2"
@@ -252,6 +255,11 @@ func _spawn_heroes() -> void:
 		enemy_heroes.append(hero)
 		_add_bot(hero)
 	enemy_hero = enemy_heroes[0]
+
+	for item_id in chosen_items:
+		if not player_hero.buy_item(StringName(item_id)):
+			push_warning("Стартовый закуп: не удалось купить «%s»" % item_id)
+	chosen_items = []
 
 	player_hero.died.connect(_on_player_hero_died)
 	Settings.apply_to_player_hero(player_hero)

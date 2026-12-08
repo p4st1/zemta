@@ -3,14 +3,16 @@ extends Control
 ## Главное меню и выбор героя.
 ##
 ##   Слева всегда — колонка профиля: аватарка, ник и друзья (MenuSidebar).
-##   Главная      — герой на подиуме в 3D, карточка матча, большая кнопка «ИГРАТЬ».
+##   Главная      — герой на подиуме в 3D, карточка матча, режим (1 на 1 / 2 на 2)
+##                  и большая кнопка «ИГРАТЬ» — запуск стадий матча (MatchSetup):
+##                  выбор героя → стратегия со стартовым закупом → загрузка матча.
 ##   Герои        — сетка героев: строка на каждый атрибут (сила / ловкость / интеллект),
 ##                  с 3D-портретами. Клик по герою — сетка пропадает, герой во весь экран:
-##                  слева характеристики, справа способности (подсказка при наведении),
-##                  режим матча и «ИГРАТЬ» — загрузка матча. Esc / «‹ ВСЕ ГЕРОИ» — к сетке.
+##                  слева характеристики, справа способности (подсказка при наведении).
+##                  Esc / «‹ ВСЕ ГЕРОИ» — к сетке.
 ##   Предметы     — все предметы магазина с описаниями (MenuItems).
 ##
-## Выбранный герой передаётся в игру через Game.chosen_hero.
+## Составы и покупки передаются в игру через Game.chosen_* (их заполняет MatchSetup).
 ## Отладочные параметры --hero / --screenshot сразу запускают матч, минуя меню.
 
 const GAME_TITLE := "ЗАРЯ И МГЛА"
@@ -53,7 +55,7 @@ const CAMERA_DETAIL_FOV := 30.0
 ## Насколько высоким делаем любого героя на подиуме (они разного роста).
 const SHOWCASE_HEIGHT := 2.0
 
-enum Screen { HOME, HEROES, ITEMS }
+enum Screen { HOME, HEROES, ITEMS, SETUP }
 
 var selected_hero := ""
 var screen: Screen = Screen.HOME
@@ -78,16 +80,17 @@ var _info_left: VBoxContainer = null
 var _nav_buttons := {}  # Screen -> Button
 var _info: VBoxContainer = null
 var _tooltip: PanelContainer = null
-var _play_label: Label = null
 ## Подпись под кнопкой «Играть» на главной (режим матча).
 var _home_play_sub: Label = null
 ## Режим матча и союзник (в 2 на 2). Пустой союзник — случайный.
 var selected_mode := Game.MODE_1V1
-var selected_ally := ""
 var _mode_buttons := {}  # режим -> Button
-var _ally_row: Control = null
-var _ally_button: Button = null
-var _lineup_label: Label = null
+var _home_description: Label = null
+var _top_bar: Control = null
+## Стадии матча (выбор героя, стратегия), пока они идут.
+var _setup: MatchSetup = null
+## На стратегии свой герой стоит на подиуме.
+var _setup_shows_hero := false
 ## Список «Управление» на главной (клавиши — из настроек, обновляется после их закрытия).
 var _controls_grid: GridContainer = null
 
@@ -103,7 +106,6 @@ func _ready() -> void:
 
 	selected_hero = Game.chosen_hero if Game.HEROES.has(Game.chosen_hero) else Game.DEFAULT_HERO
 	selected_mode = Game.MODE_2V2 if Game.chosen_mode == Game.MODE_2V2 else Game.MODE_1V1
-	selected_ally = Game.chosen_ally if Game.HEROES.has(Game.chosen_ally) else ""
 	# Противники выпадают заново при каждом заходе в меню.
 	Game.chosen_enemies = []
 	_build_stage()
@@ -170,7 +172,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## В сетке и в предметах героя на подиуме нет.
 func _frame_stage() -> void:
 	var detail := screen == Screen.HEROES and _detail_open
-	_stage_pivot.visible = screen == Screen.HOME or detail
+	_stage_pivot.visible = screen == Screen.HOME or detail or screen == Screen.SETUP and _setup_shows_hero
 	var camera_position := CAMERA_HOME
 	var fov := CAMERA_HOME_FOV
 	var offset := -1.25
@@ -204,21 +206,57 @@ func _select_hero(key: String) -> void:
 		_style_tile(_tiles[tile_key], tile_key == key)
 	_show_on_stage(key)
 	_fill_info(key)
-	# Союзник не может быть тем же героем.
-	if selected_ally == key:
-		selected_ally = ""
-	_refresh_match_options()
 
 
+## Отладочный запуск (--hero / --screenshot): сразу в матч, без стадий.
 func _start_game() -> void:
-	Game.chosen_hero = selected_hero
-	if _home != null:
-		Game.chosen_mode = selected_mode
-		Game.chosen_ally = selected_ally
-	if _home != null:
-		_show_loading()
-		for i in 2:
-			await get_tree().process_frame
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+# =====================================================================================
+# Стадии матча (MatchSetup)
+# =====================================================================================
+
+## «ИГРАТЬ» на главной: меню прячется, начинается выбор героя.
+func start_match_setup() -> void:
+	if _setup != null:
+		return
+	Game.chosen_mode = selected_mode
+	screen = Screen.SETUP
+	_home.visible = false
+	_hero_screen.visible = false
+	_items_screen.visible = false
+	_sidebar.visible = false
+	_top_bar.visible = false
+	_tooltip.visible = false
+	_setup_shows_hero = false
+	_frame_stage()
+	_setup = MatchSetup.new(self, selected_mode)
+	_setup.cancelled.connect(_leave_match_setup)
+	_setup.strategy_started.connect(_on_strategy_started)
+	_setup.launched.connect(_launch_match)
+	add_child(_setup)
+
+
+func _leave_match_setup() -> void:
+	_setup.queue_free()
+	_setup = null
+	_sidebar.visible = true
+	_top_bar.visible = true
+	show_screen(Screen.HOME)
+
+
+func _on_strategy_started(hero_key: String) -> void:
+	_select_hero(hero_key)
+	_setup_shows_hero = true
+	_frame_stage()
+
+
+func _launch_match() -> void:
+	selected_hero = Game.chosen_hero
+	_show_loading()
+	for i in 2:
+		await get_tree().process_frame
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 
@@ -427,6 +465,7 @@ func _build_vignette() -> void:
 
 func _build_top_bar() -> void:
 	var bar := Panel.new()
+	_top_bar = bar
 	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	bar.offset_left = MenuSidebar.WIDTH
 	bar.offset_bottom = TOP_BAR_HEIGHT
@@ -488,8 +527,8 @@ func _build_home() -> void:
 	card.add_child(column)
 	column.add_child(_label("МАТЧ ПРОТИВ БОТА", 22, COLOR_GOLD, _title_font))
 	column.add_child(_separator())
-	column.add_child(_wrapped("Один на один на центральной линии. Добивайте крипов ради золота и опыта, " \
-		+ "ломайте башни и разрушьте вражеский трон.", 15, COLOR_TEXT))
+	_home_description = _wrapped("", 15, COLOR_TEXT)
+	column.add_child(_home_description)
 	column.add_child(_label("УПРАВЛЕНИЕ", 15, COLOR_GOLD_DIM, _title_font))
 	_controls_grid = GridContainer.new()
 	_controls_grid.columns = 2
@@ -498,9 +537,10 @@ func _build_home() -> void:
 	column.add_child(_controls_grid)
 	_fill_controls()
 
-	var home_play := _play_button(func() -> void: show_screen(Screen.HEROES), "ИГРАТЬ", "")
+	var home_play := _play_button(start_match_setup, "ИГРАТЬ", "")
 	_home_play_sub = home_play.get_node("Sub") as Label
 	_home.add_child(home_play)
+	_build_mode_picker()
 
 
 ## Список управления с клавишами из настроек.
@@ -664,28 +704,19 @@ func _build_hero_detail() -> void:
 	_info.add_theme_constant_override("separation", 10)
 	info_panel.add_child(_info)
 
-	var play := _play_button(_start_game, "ИГРАТЬ", "")
-	_play_label = play.get_node("Sub") as Label
-	_hero_detail.add_child(play)
-	_build_match_options()
-
 
 # =====================================================================================
-# Режим матча: 1 на 1 / 2 на 2 и союзник
+# Режим матча: 1 на 1 / 2 на 2
 # =====================================================================================
 
-## Панель над кнопкой «Играть»: переключатель режима, выбор союзника, составы.
-func _build_match_options() -> void:
+## Переключатель режима над кнопкой «ИГРАТЬ» на главной.
+func _build_mode_picker() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 12))
-	# Нижний край — над кнопкой «Играть», растёт вверх по содержимому.
+	# Нижний край — над кнопкой «Играть».
 	_place(panel, Control.PRESET_BOTTOM_RIGHT, Rect2(-420.0, -146.0, 380.0, 0.0))
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_hero_detail.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 6)
-	panel.add_child(column)
-
+	_home.add_child(panel)
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 6)
 	modes.add_child(_label("РЕЖИМ", 13, COLOR_DIM, _title_font))
@@ -699,82 +730,25 @@ func _build_match_options() -> void:
 		button.pressed.connect(func() -> void: _set_mode(mode))
 		modes.add_child(button)
 		_mode_buttons[mode] = button
-	column.add_child(modes)
-
-	_ally_row = HBoxContainer.new()
-	_ally_row.add_theme_constant_override("separation", 6)
-	_ally_row.add_child(_label("СОЮЗНИК", 13, COLOR_DIM, _title_font))
-	var ally_spacer := Control.new()
-	ally_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ally_row.add_child(ally_spacer)
-	var prev := _flat_button("‹", 22)
-	prev.pressed.connect(func() -> void: _cycle_ally(-1))
-	_ally_row.add_child(prev)
-	_ally_button = _flat_button("", 17)
-	_ally_button.custom_minimum_size = Vector2(170.0, 30.0)
-	_ally_button.add_theme_color_override("font_color", COLOR_TEXT)
-	_ally_button.pressed.connect(func() -> void: _cycle_ally(1))
-	_ally_row.add_child(_ally_button)
-	var next := _flat_button("›", 22)
-	next.pressed.connect(func() -> void: _cycle_ally(1))
-	_ally_row.add_child(next)
-	column.add_child(_ally_row)
-
-	_lineup_label = _label("", 12, COLOR_DIM)
-	_lineup_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(_lineup_label)
+	panel.add_child(modes)
 
 
 func _set_mode(mode: String) -> void:
 	selected_mode = Game.MODE_2V2 if mode == Game.MODE_2V2 else Game.MODE_1V1
-	_refresh_match_options()
-
-
-## Союзник по кругу: «Случайный», потом все герои, кроме выбранного.
-func _cycle_ally(step: int) -> void:
-	var options: Array = [""]
-	for key in Game.HEROES:
-		if key != selected_hero:
-			options.append(key)
-	var index := options.find(selected_ally)
-	selected_ally = options[posmod(index + step, options.size())]
-	_refresh_match_options()
-
-
-func _refresh_match_options() -> void:
 	var two := selected_mode == Game.MODE_2V2
-	for mode in _mode_buttons:
-		var button: Button = _mode_buttons[mode]
-		var active: bool = mode == selected_mode
+	for key in _mode_buttons:
+		var button: Button = _mode_buttons[key]
+		var active: bool = key == selected_mode
 		button.add_theme_color_override("font_color", COLOR_GOLD if active else COLOR_DIM)
 		button.add_theme_stylebox_override("normal", _box(Color(0.86, 0.74, 0.48, 0.16) if active else Color(0, 0, 0, 0),
 			COLOR_GOLD_DIM if active else Color(0, 0, 0, 0)))
-	if _ally_row != null:
-		_ally_row.visible = two
-	if _ally_button != null:
-		_ally_button.text = "Случайный" if selected_ally.is_empty() else _heroes[selected_ally].unit_name
-	if _lineup_label != null:
-		_lineup_label.text = _lineup_text()
-	var mode_text := "2 на 2 · с ботом-союзником" if two else "1 на 1 · против бота"
 	if _home_play_sub != null:
-		_home_play_sub.text = mode_text
-	if _play_label != null and _heroes.has(selected_hero):
-		_play_label.text = "ИГРАТЬ ЗА: %s · %s" % [_heroes[selected_hero].unit_name.to_upper(),
-			"2 НА 2" if two else "1 НА 1"]
-
-
-## «Против: …» — кто будет в матче при текущем выборе.
-func _lineup_text() -> String:
-	if not _heroes.has(selected_hero):
-		return ""
-	if selected_mode == Game.MODE_2V2 and selected_ally.is_empty():
-		Game.chosen_enemies = []
-		return "Союзник выберется случайно, против — двое случайных из остальных."
-	# Противники выпадают случайно и сохраняются, пока подходят к выбору (не игрок и не союзник).
-	var dawn: Array = [selected_hero] if selected_mode != Game.MODE_2V2 else [selected_hero, selected_ally]
-	Game.chosen_enemies = Game.pick_enemies(dawn, 2 if selected_mode == Game.MODE_2V2 else 1, Game.chosen_enemies)
-	var names: Array = Game.chosen_enemies.map(func(key: String) -> String: return _heroes[key].unit_name)
-	return "Против: " + " и ".join(PackedStringArray(names))
+		_home_play_sub.text = "2 на 2 · с ботом-союзником" if two else "1 на 1 · против бота"
+	if _home_description != null:
+		_home_description.text = ("Двое на двое: вы и бот-союзник против двух ботов. " if two \
+			else "Один на один на центральной линии. ") \
+			+ "Выберите героя, купите стартовые предметы, добивайте крипов ради золота и опыта " \
+			+ "и разрушьте вражеский трон."
 
 
 func _make_portrait(key: String) -> void:
