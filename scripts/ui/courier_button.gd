@@ -32,7 +32,7 @@ func setup(p_hero: Hero, p_hud: HeroHud) -> void:
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = ThemeDB.fallback_font
+	_font = UiFonts.body()
 	_button = Control.new()
 	_button.name = "CourierButton"
 	_button.mouse_filter = Control.MOUSE_FILTER_STOP

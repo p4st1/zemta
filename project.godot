@@ -29,3 +29,7 @@ window/stretch/aspect="expand"
 [rendering]
 
 rendering_device/driver.windows="d3d12"
+
+[gui]
+
+theme/custom_font="res://assets/fonts/PT_Sans-Web-Regular.ttf"

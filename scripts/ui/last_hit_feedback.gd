@@ -44,7 +44,7 @@ const COIN_SOUNDS: Array[AudioStream] = [
 
 var hero: Hero = null
 
-var _font: SystemFont = null
+var _font: Font = null
 var _coin_sound: AudioStreamRandomizer = null
 var _deny_sound: AudioStreamWAV = null
 var _audio: AudioStreamPlayer = null
@@ -79,9 +79,7 @@ func watch_crits(p_hero: Hero) -> void:
 
 
 func _ready() -> void:
-	_font = SystemFont.new()
-	_font.font_names = PackedStringArray(["Optima", "Helvetica Neue", "Arial"])
-	_font.font_weight = 800
+	_font = UiFonts.numbers(800)
 
 	_coin_sound = AudioStreamRandomizer.new()
 	_coin_sound.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
