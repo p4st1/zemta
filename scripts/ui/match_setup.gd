@@ -7,7 +7,9 @@ extends Control
 ##                 игрок выбирает героя и жмёт «ВЫБРАТЬ». Кончилось время — берётся
 ##                 отмеченный герой (или случайный). Занятых героев взять нельзя.
 ##   СТРАТЕГИЯ   — свой герой на подиуме, стартовый закуп (StrategyShop) и таймер.
-##                 «В БОЙ» или конец таймера — загрузка матча.
+##                 «В БОЙ» или конец таймера — представление сторон.
+##   ПРЕДСТАВЛЕНИЕ — экран темнеет, выходят силы Зари, затем силы Мглы (TeamIntro);
+##                 потом загрузка матча.
 ##
 ## Сверху всё время — составы команд: Заря слева (игрок первый), Мгла справа.
 ## Меню слушает сигналы: cancelled — вернуться на главную, strategy_started — поставить
@@ -17,7 +19,7 @@ signal cancelled
 signal strategy_started(hero_key: String)
 signal launched
 
-enum Stage { SEARCH, PICK, STRATEGY, DONE }
+enum Stage { SEARCH, PICK, STRATEGY, INTRO, DONE }
 
 const PICK_TIME := 30.0
 const STRATEGY_TIME := 30.0
@@ -80,7 +82,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if stage == Stage.DONE:
+	if stage == Stage.INTRO or stage == Stage.DONE:
 		return
 	_elapsed += delta
 	_time_left = maxf(_time_left - delta, 0.0)
@@ -128,16 +130,25 @@ func _start_strategy() -> void:
 	strategy_started.emit(dawn[0])
 
 
-## Конец стратегии: составы и покупки — в Game, дальше загрузка (её делает меню).
+## Конец стратегии: составы и покупки — в Game, дальше представление сторон.
 func _launch() -> void:
-	if stage == Stage.DONE:
+	if stage != Stage.STRATEGY:
 		return
-	stage = Stage.DONE
+	stage = Stage.INTRO
 	Game.chosen_mode = mode
 	Game.chosen_hero = dawn[0]
 	Game.chosen_ally = dawn[1] if dawn.size() > 1 else ""
 	Game.chosen_enemies = dusk.duplicate()
 	Game.chosen_items = _shop.purchases() if _shop != null else []
+	var intro := TeamIntro.new(menu, dawn, dusk)
+	intro.name = "TeamIntro"
+	intro.finished.connect(_on_intro_finished)
+	add_child(intro)
+
+
+## После представления — загрузка матча (её делает меню).
+func _on_intro_finished() -> void:
+	stage = Stage.DONE
 	launched.emit()
 
 
