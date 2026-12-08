@@ -348,11 +348,27 @@ func _draw_top_bar() -> void:
 		_draw_hero_card(dusk[i], Rect2(Vector2(x, CARD_TOP), CARD_SIZE))
 	var center := rect.get_center()
 	_text_centered_on(self, Game.format_time(game.match_time), Vector2(center.x, 36.0), 22, COLOR_TEXT, _numbers_font)
+	_draw_day_night(Vector2(center.x, 56.0), DayNight.night_amount(game.match_time))
 	var score := _team_kills()
 	_text_centered_on(self, "ЗАРЯ", Vector2(rect.position.x + 38.0, 19.0), 11, COLOR_DAWN, _title_font)
 	_text_centered_on(self, str(score[Unit.Team.DAWN]), Vector2(rect.position.x + 38.0, 44.0), 22, COLOR_TEXT, _numbers_font)
 	_text_centered_on(self, "МГЛА", Vector2(rect.end.x - 38.0, 19.0), 11, COLOR_DUSK, _title_font)
 	_text_centered_on(self, str(score[Unit.Team.DUSK]), Vector2(rect.end.x - 38.0, 44.0), 22, COLOR_TEXT, _numbers_font)
+
+
+## Значок под часами: солнце днём, месяц ночью (на смене одно перетекает в другое).
+func _draw_day_night(at: Vector2, night: float) -> void:
+	var sun := Color(1.0, 0.80, 0.32, 1.0 - night)
+	var moon := Color(0.78, 0.84, 1.0, night)
+	if night < 1.0:
+		draw_circle(at, 4.2, sun)
+		for i in 8:
+			var direction := Vector2.from_angle(TAU * i / 8.0)
+			draw_line(at + direction * 6.0, at + direction * 8.2, sun, 1.6, true)
+	if night > 0.0:
+		# Месяц: круг, из которого вырезан сдвинутый круг цвета плашки.
+		draw_circle(at, 6.0, moon)
+		draw_circle(at + Vector2(2.8, -2.0), 5.0, Color(COLOR_PANEL_TOP, night))
 
 
 ## Карточка героя в верхней панели: живой портрет, уровень, здоровье и мана;

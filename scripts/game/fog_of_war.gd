@@ -54,6 +54,10 @@ var _material: ShaderMaterial = null
 var last_update_msec := 0.0
 
 
+## Ночью герои видят ближе (здания, крипы и вызванные — как днём).
+const HERO_NIGHT_VISION := 11.0
+
+
 ## Дальность обзора юнита в метрах (как в Dota: 1 м = 100 единиц).
 static func vision_radius(unit: Unit) -> float:
 	if unit is Fountain:
@@ -62,7 +66,7 @@ static func vision_radius(unit: Unit) -> float:
 		return 12.0
 	match unit.kind:
 		Unit.Kind.HERO:
-			return 18.0
+			return HERO_NIGHT_VISION if DayNight.is_night_now() else 18.0
 		Unit.Kind.BUILDING:
 			return 18.0
 		Unit.Kind.COURIER:

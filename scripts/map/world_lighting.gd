@@ -7,6 +7,10 @@ extends Node3D
 ## над Мглой — холодные лиловые сумерки с блуждающими огоньками. Настроение плавно
 ## перетекает за камерой: зависит от точки, на которую она смотрит.
 ##
+## Ночью (DayNight) поверх настроения сторон — лунный свет: тусклое холодное «солнце»,
+## тёмное небо, глубже виньетка, вместо пыльцы — светлячки. Кристаллы башен и эффекты
+## способностей ночью заметнее.
+##
 ## Использование:
 ##   var lighting := WorldLighting.new()
 ##   add_child(lighting)
@@ -39,6 +43,24 @@ const DUSK_MOOD := {
 	vignette = Color(0.05, 0.02, 0.12, 0.45),
 	motes = Color(0.72, 0.55, 1.0),
 }
+## Ночь: одна на обе стороны, накладывается на настроение стороны по DayNight.
+const NIGHT_MOOD := {
+	sun_color = Color(0.58, 0.68, 1.0),
+	sun_energy = 0.5,
+	fill_color = Color(0.32, 0.38, 0.78),
+	fill_energy = 0.22,
+	ambient_color = Color(0.34, 0.40, 0.66),
+	ambient_energy = 0.42,
+	fog_color = Color(0.12, 0.14, 0.27),
+	saturation = 0.82,
+	brightness = 0.8,
+	vignette = Color(0.0, 0.02, 0.09, 0.62),
+	motes = Color(0.72, 1.0, 0.45),
+}
+const DAY_SKY_TOP := Color(0.30, 0.47, 0.76)
+const DAY_SKY_HORIZON := Color(0.86, 0.80, 0.70)
+const NIGHT_SKY_TOP := Color(0.03, 0.05, 0.13)
+const NIGHT_SKY_HORIZON := Color(0.12, 0.14, 0.26)
 ## Ширина полосы перехода между настроениями (по расстоянию от диагонали карты).
 const MOOD_BLEND := 22.0
 ## Как быстро настроение догоняет камеру (долей в секунду).
@@ -57,7 +79,10 @@ var fill: DirectionalLight3D = null
 
 ## 0 — Заря, 1 — Мгла (сглаженное значение).
 var mood := 0.0
+## 0 — день, 1 — ночь (из часов матча).
+var night := 0.0
 
+var _sky_material: ProceduralSkyMaterial = null
 var _vignette: ShaderMaterial = null
 var _motes: GPUParticles3D = null
 var _mote_material: StandardMaterial3D = null
@@ -68,12 +93,14 @@ func _ready() -> void:
 	_build_lights()
 	_build_vignette()
 	_build_motes()
+	night = DayNight.current_night_amount()
 	_apply_mood(mood)
 
 
 func _process(delta: float) -> void:
 	var focus := camera_rig.global_position if camera_rig != null else Vector3.ZERO
 	mood = move_toward(mood, mood_at(focus), MOOD_SPEED * delta)
+	night = DayNight.current_night_amount()
 	_apply_mood(mood)
 	if _motes != null:
 		_motes.global_position = Vector3(focus.x, MOTE_HEIGHT, focus.z)
@@ -88,8 +115,9 @@ static func mood_at(point: Vector3) -> float:
 
 func _build_environment() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.30, 0.47, 0.76)
-	sky_material.sky_horizon_color = Color(0.86, 0.80, 0.70)
+	_sky_material = sky_material
+	sky_material.sky_top_color = DAY_SKY_TOP
+	sky_material.sky_horizon_color = DAY_SKY_HORIZON
 	sky_material.sky_curve = 0.12
 	sky_material.ground_horizon_color = Color(0.50, 0.50, 0.44)
 	sky_material.ground_bottom_color = Color(0.20, 0.22, 0.18)
@@ -165,25 +193,38 @@ func _build_lights() -> void:
 
 
 func _apply_mood(t: float) -> void:
-	var a := DAWN_MOOD
-	var b := DUSK_MOOD
-	sun.light_color = (a.sun_color as Color).lerp(b.sun_color, t)
-	sun.light_energy = lerpf(a.sun_energy, b.sun_energy, t)
-	fill.light_color = (a.fill_color as Color).lerp(b.fill_color, t)
-	fill.light_energy = lerpf(a.fill_energy, b.fill_energy, t)
-	environment.ambient_light_color = (a.ambient_color as Color).lerp(b.ambient_color, t)
-	environment.ambient_light_energy = lerpf(a.ambient_energy, b.ambient_energy, t)
-	environment.fog_light_color = (a.fog_color as Color).lerp(b.fog_color, t)
-	environment.adjustment_saturation = lerpf(a.saturation, b.saturation, t)
-	environment.adjustment_brightness = lerpf(a.brightness, b.brightness, t)
+	var m := _blend(_blend(DAWN_MOOD, DUSK_MOOD, t), NIGHT_MOOD, night)
+	sun.light_color = m.sun_color
+	sun.light_energy = m.sun_energy
+	fill.light_color = m.fill_color
+	fill.light_energy = m.fill_energy
+	environment.ambient_light_color = m.ambient_color
+	environment.ambient_light_energy = m.ambient_energy
+	environment.fog_light_color = m.fog_color
+	environment.adjustment_saturation = m.saturation
+	environment.adjustment_brightness = m.brightness
+	if _sky_material != null:
+		_sky_material.sky_top_color = DAY_SKY_TOP.lerp(NIGHT_SKY_TOP, night)
+		_sky_material.sky_horizon_color = DAY_SKY_HORIZON.lerp(NIGHT_SKY_HORIZON, night)
 	if _vignette != null:
-		_vignette.set_shader_parameter("tint", (a.vignette as Color).lerp(b.vignette, t))
+		_vignette.set_shader_parameter("tint", m.vignette)
 	if _mote_material != null:
-		var color := (a.motes as Color).lerp(b.motes, t)
+		var color: Color = m.motes
 		_mote_material.albedo_color = color
 		_mote_material.emission = color
-		# Огоньки Мглы светятся ярче пыльцы Зари.
-		_mote_material.emission_energy_multiplier = lerpf(1.2, 3.0, t)
+		# Огоньки Мглы светятся ярче пыльцы Зари, светлячки ночью — ярче всех.
+		_mote_material.emission_energy_multiplier = lerpf(lerpf(1.2, 3.0, t), 4.0, night)
+
+
+## Смесь двух настроений: цвета и числа — по t.
+static func _blend(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
+	var result := {}
+	for key: String in a:
+		if a[key] is Color:
+			result[key] = (a[key] as Color).lerp(b[key], t)
+		else:
+			result[key] = lerpf(a[key], b[key], t)
+	return result
 
 
 # --- Виньетка -----------------------------------------------------------------------------
