@@ -81,12 +81,25 @@ const ABILITY_TAGS := {
 	&"swift_dash": "dash",
 	&"nectar_rush": "rush",
 	&"frenzy": "frenzy",
+	&"brepsi": "brepsi",
+	&"nitroglycerin": "nitro",
+	&"detonate": "detonate",
+	&"soap": "soap",
+	&"fight_club": "fight_club",
 }
 ## Способности с магическим уроном — их усиливает «Запасной мозг» Rock Star.
 const MAGIC_ABILITIES: Array[StringName] = [&"riddle", &"humiliate", &"tentacle_grab"]
 ## «Рок-н-ролл»: врываемся, если враг не дальше этого; убегаем, если здоровья меньше.
 const ROLL_ENGAGE_DISTANCE := 7.0
 const ROLL_ESCAPE_HEALTH := 0.35
+## Тайно Дернул. Брепси — герою (себе или союзнику), у кого меньше этой доли здоровья,
+## если лечение не пропадёт зря (недостаёт хотя бы BREPSI_USE его размера).
+const BREPSI_HEALTH := 0.5
+const BREPSI_USE := 0.8
+## Нитроглицерин на линии — по герою, если маны больше этой доли (держим на ульту).
+const NITRO_HARASS_MANA := 0.6
+## Дуэль при отступлении — если догоняющий не дальше этого: в поединке здоровье свежее.
+const DUEL_ESCAPE_DISTANCE := 5.0
 ## Колибри. Цветы при отступлении — если догоняющий не дальше этого.
 const FLOWERS_ESCAPE_DISTANCE := 6.0
 ## Рывок прочь: враг не дальше этого и здоровья меньше доли.
@@ -180,6 +193,10 @@ func _think() -> void:
 	var enemy := _find_enemy_hero()
 	var health := hero.get_health_fraction()
 
+	# В поединке «Бойцовского клуба» герой пропал с карты — тут делать нечего.
+	if FightClub.is_dueling(hero):
+		_decide("бойцовский клуб")
+		return
 	# Катание на камне (The Rock Star) — только рулим.
 	if hero is RockStar and (hero as RockStar).is_rolling():
 		_steer_roll(enemy)
@@ -607,6 +624,24 @@ func _use_abilities(enemy: Hero, mode: String) -> bool:
 			"frenzy":
 				if mode == "fight" and _should_frenzy(ability, enemy, distance):
 					return _cast(i, enemy, Vector3.ZERO, "неистовство: " + ability.display_name)
+			"brepsi":
+				var drinker := _hero_to_heal(ability, enemy)
+				if drinker != null:
+					return _cast(i, drinker, Vector3.ZERO, "брепси: " + drinker.unit_name)
+			"detonate":
+				if _charges_near_enemy(ability) > 0:
+					return _cast(i, null, Vector3.ZERO, "подрыв зарядов")
+			"nitro":
+				var spot := _nitro_spot(ability, enemy, mode, distance)
+				if spot != Vector3.INF:
+					return _cast(i, null, spot, "закладываю заряд")
+			"soap":
+				if _should_soap(ability, enemy, mode, distance):
+					return _cast(i, enemy, Vector3.ZERO,
+						("мыло в " if (ability as Tyler.Soap).has_soap else "липосакция: ") + enemy.unit_name)
+			"fight_club":
+				if _should_duel(ability, enemy, mode, distance):
+					return _cast(i, enemy, Vector3.ZERO, "вызываю на дуэль: " + enemy.unit_name)
 	return false
 
 
@@ -615,6 +650,10 @@ func _use_abilities(enemy: Hero, mode: String) -> bool:
 func _ability_order() -> Array:
 	if hero is Hummingbird:
 		return [0, 3, 2, 1]
+	# Дернул: спасти Брепси, подорвать готовое, дуэль (в ней здоровье карты не важно —
+	# тратить на врага урон до неё незачем), потом мыло и заряды.
+	if hero is Tyler:
+		return [0, 4, 3, 2, 1]
 	return range(hero.abilities.size())
 
 
@@ -643,6 +682,97 @@ func _should_dash(ability: Ability, enemy: Hero, mode: String, distance: float) 
 				and distance < DASH_CHASE_MAX and forward.dot(to_enemy) > DASH_FACING \
 				and _enemy_tower_covering(enemy.global_position, 0.5) == null
 	return false
+
+
+# --- Тайно Дернул ------------------------------------------------------------------------
+
+## Брепси: себе или союзнику рядом, у кого здоровья мало и лечение не пропадёт.
+func _hero_to_heal(ability: Ability, enemy: Hero) -> Hero:
+	var best: Hero = null
+	var best_health := BREPSI_HEALTH
+	for candidate: Hero in [hero] + _ally_heroes():
+		if not ability.is_valid_target(candidate):
+			continue
+		if hero.flat_distance_to(candidate.global_position) > ability.get_cast_range() + 2.0:
+			continue
+		var heal := candidate.get_max_health() * ability.get_value("heal") / 100.0
+		if candidate.get_max_health() - candidate.health < heal * BREPSI_USE:
+			continue
+		var health := candidate.get_health_fraction()
+		# У фонтана и вдали от врагов лечиться незачем — подождём, пока Брепси нужнее.
+		var danger := enemy != null and candidate.flat_distance_to(enemy.global_position) < FIGHT_RANGE
+		if health < best_health and (danger or health < RETREAT_HEALTH):
+			best = candidate
+			best_health = health
+	return best
+
+
+## Сколько вражеских героев в радиусе взрыва хотя бы одного заряда.
+func _charges_near_enemy(_ability: Ability) -> int:
+	var tyler := hero as Tyler
+	if tyler == null or tyler.nitro == null:
+		return 0
+	var count := 0
+	for other in _enemies_near(hero.global_position, 60.0):
+		for charge in tyler.nitro.charges:
+			if is_instance_valid(charge) and other.flat_distance_to(charge.global_position) \
+					<= Tyler.NitroCharge.RADIUS - 0.3:
+				count += 1
+				break
+	return count
+
+
+## Куда заложить заряд: в бою — под врага (следом подрыв); на линии — если маны с запасом;
+## при отступлении — себе под ноги, когда догоняют (подорвём, как догонят).
+func _nitro_spot(ability: Ability, enemy: Hero, mode: String, distance: float) -> Vector3:
+	if enemy == null or distance > ability.get_cast_range() + 0.5:
+		return Vector3.INF
+	match mode:
+		"fight":
+			return enemy.global_position
+		"lane":
+			if _safe_to_poke(enemy) and _mana_fraction() > NITRO_HARASS_MANA:
+				return enemy.global_position
+		"retreat":
+			if distance < 4.0:
+				return hero.global_position
+	return Vector3.INF
+
+
+## Мыло. Липосакция — в бою по врагу рядом, на линии — если маны с запасом (следом мыло
+## бьёт в полтора раза больнее). Брошенное мыло ничего не стоит: кидаем, как только враг
+## в досягаемости (в бою, при отступлении, на линии — если не под его башней).
+func _should_soap(ability: Ability, enemy: Hero, mode: String, distance: float) -> bool:
+	if enemy == null or not ability.is_valid_target(enemy) or distance > ability.get_cast_range() + 0.5:
+		return false
+	if (ability as Tyler.Soap).has_soap:
+		return mode != "lane" or _safe_to_poke(enemy)
+	match mode:
+		"fight":
+			return true
+		"lane":
+			return _mana_fraction() > HARASS_MANA and _safe_to_poke(enemy)
+	return false
+
+
+## Дуэль: здоровье на карте в ней не важно, у Дернула +25% и бомбы — так что вызываем,
+## как только враг рядом (в бою и с линии, если он не под своей башней); при отступлении —
+## спасение, если догоняют.
+func _should_duel(ability: Ability, enemy: Hero, mode: String, distance: float) -> bool:
+	if enemy == null or not ability.is_valid_target(enemy) or distance > ability.get_cast_range() + 0.5:
+		return false
+	match mode:
+		"fight", "lane":
+			return _safe_to_poke(enemy)
+		"retreat":
+			return distance < DUEL_ESCAPE_DISTANCE
+	return false
+
+
+## Враг не под своей башней, и мы сами не под ней.
+func _safe_to_poke(enemy: Hero) -> bool:
+	return _enemy_tower_covering(enemy.global_position, 0.5) == null \
+		and _enemy_tower_covering(hero.global_position, TOWER_MARGIN) == null
 
 
 ## Ульта Колибри: по ослабевшему врагу (или когда нас больше) и не под его башней.
@@ -846,6 +976,11 @@ func _skill_priority() -> Array[int]:
 	if hero is Inkwell:
 		# Саппорт: качает Q/W/E поровну, при равенстве — Q, E, W.
 		return _balanced_priority([0, 2, 1])
+	if hero is Tyler:
+		# Заряды и мыло — урон; одно очко Брепси, как только W и E по разу выучены.
+		if hero.get_ability(0).level == 0 and hero.get_ability(1).level >= 1 and hero.get_ability(2).level >= 1:
+			return [0, 1, 2]
+		return [1, 2, 0]  # нитроглицерин, мыло, брепси
 	if hero is Hummingbird:
 		# Цветы и рывок в первую очередь; прилив — одно очко к 4-му уровню (ускоряет и союзников).
 		if hero.get_ability(2).level == 0 and hero.get_ability(0).level >= 2 and hero.get_ability(1).level >= 1:

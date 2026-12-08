@@ -26,6 +26,8 @@ static var chosen_hero := ""
 static var chosen_mode := MODE_1V1
 ## Союзник в режиме 2v2 (ключ из HEROES). Пусто — случайный.
 static var chosen_ally := ""
+## Противники (ключи HEROES), заранее выпавшие в меню. Пусто — случайные (или из --enemy=a,b).
+static var chosen_enemies: Array = []
 
 const MODE_1V1 := "1v1"
 const MODE_2V2 := "2v2"
@@ -233,7 +235,8 @@ func _spawn_heroes() -> void:
 	mode = _args.get("mode", chosen_mode)
 	if mode != MODE_2V2:
 		mode = MODE_1V1
-	var picks := pick_lineup(pick, mode, _args.get("ally", chosen_ally))
+	var enemies: Array = Array(_args["enemy"].split(",")) if _args.has("enemy") else chosen_enemies
+	var picks := pick_lineup(pick, mode, _args.get("ally", chosen_ally), enemies)
 	var dawn: Array = picks[0]
 	var dusk: Array = picks[1]
 
@@ -291,23 +294,39 @@ func _spawn_hero(hero: Hero, team: Unit.Team, side_offset := 0.0) -> Hero:
 
 
 ## Составы команд: [герои Зари, герои Мглы] (ключи HEROES). Первый у Зари — игрок.
-## 1v1: противник — первый другой герой. 2v2: союзник — выбранный (или случайный),
-## противники — оставшиеся герои (если их не хватает — повторяются).
-static func pick_lineup(pick: String, p_mode: String, ally_pick := "") -> Array:
+## 2v2: союзник — выбранный (или случайный). Противники — enemy_picks (что подходит: не
+## игрок и не союзник), недостающие — случайные из оставшихся героев (если их не хватает —
+## повторяются).
+static func pick_lineup(pick: String, p_mode: String, ally_pick := "", enemy_picks: Array = []) -> Array:
 	var others: Array = HEROES.keys().filter(func(key: String) -> bool: return key != pick)
-	if p_mode != MODE_2V2:
-		return [[pick], [others[0] if not others.is_empty() else pick]]
-	var ally := ally_pick
-	if ally == pick or not HEROES.has(ally):
-		ally = others.pick_random() if not others.is_empty() else pick
-	var rest: Array = others.filter(func(key: String) -> bool: return key != ally)
-	var pool: Array = rest if not rest.is_empty() else others
+	var dawn: Array = [pick]
+	if p_mode == MODE_2V2:
+		var ally := ally_pick
+		if ally == pick or not HEROES.has(ally):
+			ally = others.pick_random() if not others.is_empty() else pick
+		dawn.append(ally)
+	return [dawn, pick_enemies(dawn, 2 if p_mode == MODE_2V2 else 1, enemy_picks)]
+
+
+## Противники для состава dawn: сначала подходящие из wanted, остальные — случайно.
+static func pick_enemies(dawn: Array, count: int, wanted: Array = []) -> Array:
+	var pool: Array = HEROES.keys().filter(func(key: String) -> bool: return not dawn.has(key))
 	if pool.is_empty():
-		pool = [pick]
-	var dusk: Array = []
-	for i in 2:
-		dusk.append(pool[i % pool.size()])
-	return [[pick, ally], dusk]
+		pool = HEROES.keys().filter(func(key: String) -> bool: return key != dawn[0])
+	if pool.is_empty():
+		pool = [dawn[0]]
+	var result: Array = []
+	for key in wanted:
+		if result.size() < count and pool.has(key) and not result.has(key):
+			result.append(key)
+	var free: Array = pool.filter(func(key: String) -> bool: return not result.has(key))
+	free.shuffle()
+	while result.size() < count:
+		if free.is_empty():
+			free = pool.duplicate()
+			free.shuffle()
+		result.append(free.pop_back())
+	return result
 
 
 ## Сдвиг i-го героя команды из count вбок, чтобы герои не появлялись друг в друге.

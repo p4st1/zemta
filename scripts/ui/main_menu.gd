@@ -83,6 +83,8 @@ func _ready() -> void:
 	selected_hero = Game.chosen_hero if Game.HEROES.has(Game.chosen_hero) else Game.DEFAULT_HERO
 	selected_mode = Game.MODE_2V2 if Game.chosen_mode == Game.MODE_2V2 else Game.MODE_1V1
 	selected_ally = Game.chosen_ally if Game.HEROES.has(Game.chosen_ally) else ""
+	# Противники выпадают заново при каждом заходе в меню.
+	Game.chosen_enemies = []
 	_build_stage()
 	_build_vignette()
 	_build_home()
@@ -617,9 +619,12 @@ func _lineup_text() -> String:
 	if not _heroes.has(selected_hero):
 		return ""
 	if selected_mode == Game.MODE_2V2 and selected_ally.is_empty():
-		return "Союзник выберется случайно, против — оставшиеся герои."
-	var lineup := Game.pick_lineup(selected_hero, selected_mode, selected_ally)
-	var names: Array = (lineup[1] as Array).map(func(key: String) -> String: return _heroes[key].unit_name)
+		Game.chosen_enemies = []
+		return "Союзник выберется случайно, против — двое случайных из остальных."
+	# Противники выпадают случайно и сохраняются, пока подходят к выбору (не игрок и не союзник).
+	var dawn: Array = [selected_hero] if selected_mode != Game.MODE_2V2 else [selected_hero, selected_ally]
+	Game.chosen_enemies = Game.pick_enemies(dawn, 2 if selected_mode == Game.MODE_2V2 else 1, Game.chosen_enemies)
+	var names: Array = Game.chosen_enemies.map(func(key: String) -> String: return _heroes[key].unit_name)
 	return "Против: " + " и ".join(PackedStringArray(names))
 
 
