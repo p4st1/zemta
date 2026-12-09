@@ -1,15 +1,22 @@
 class_name CombatFx
 extends RefCounted
-## Эффекты боя: искры от ударов, вспышки попаданий, кольца каста, повышение уровня.
+## Эффекты боя: готовые (удар, попадание, взрыв, повышение уровня) и детали,
+## из которых собираются свои эффекты способностей.
 ##
-## Всё создаётся одноразовыми узлами, которые сами удаляются, когда отыграют.
-## Материалы, текстуры и сетки общие (кэш), поэтому эффекты дешёвые.
+## Каждый готовый эффект — одноразовый корень Fx (туман войны, самоудаление), в нём детали.
+## Материалы, текстуры, сетки и настройки частиц общие (кэш), поэтому эффекты дешёвые.
 ##
-## Примеры:
+## Готовые:
 ##   CombatFx.melee_hit(attacker, target, dealt)
-##   CombatFx.impact(parent, position, color, 0.3)
+##   CombatFx.impact(parent, position, color, 0.3, caster)
+##   CombatFx.blast(parent, point, color, radius, caster)
 ##   CombatFx.level_up(hero)
 ##   CombatFx.cast_burst(hero, ability.icon_color)
+##
+## Свой эффект из деталей:
+##   var fx := Fx.make(parent, point, 0.8, caster)
+##   CombatFx.flash(fx, Vector3(0, 1, 0), color, 2.0, 3.0, 0.25)
+##   CombatFx.ground_ring(fx, Vector3(0, 0.1, 0), color, 0.5, radius, 0.4, 0.0)
 
 const MISS_TIME := 0.9
 const FX_SHADER := preload("res://shaders/fx.gdshader")
@@ -24,12 +31,11 @@ static var _meshes := {}
 static var _processes := {}
 
 
-# --- Публичные эффекты ------------------------------------------------------------
+# --- Готовые эффекты ---------------------------------------------------------------
 
 ## Удар в ближнем бою: искры летят от цели в сторону бьющего + короткая вспышка.
 static func melee_hit(attacker: Unit, target: Unit, dealt: float) -> void:
-	var parent := target.get_parent() as Node3D
-	if parent == null or not target.is_inside_tree():
+	if not target.is_inside_tree():
 		return
 	var to_attacker := attacker.global_position - target.global_position
 	to_attacker.y = 0.0
@@ -40,26 +46,48 @@ static func melee_hit(attacker: Unit, target: Unit, dealt: float) -> void:
 	var height := HIT_HEIGHT * (1.6 if target.kind == Unit.Kind.BUILDING else 1.0)
 	var point := target.global_position + Vector3(0.0, height, 0.0) \
 		+ to_attacker * minf(target.collision_radius, 1.2) * 0.8
-	_flash(parent, point, MELEE_SPARK_COLOR, 1.7 if big else 1.15, 3.8, 0.18)
-	_sparks(parent, point, to_attacker, MELEE_SPARK_COLOR, 18 if big else 11, 1.0 if big else 0.8)
+	var fx := Fx.make(target.get_parent(), point, 0.9, attacker)
+	if fx == null:
+		return
+	flash(fx, Vector3.ZERO, MELEE_SPARK_COLOR, 1.7 if big else 1.15, 3.8, 0.18)
+	sparks(fx, Vector3.ZERO, to_attacker, MELEE_SPARK_COLOR, 18 if big else 11, 1.0 if big else 0.8)
 
 
 ## Попадание снаряда: вспышка его цвета, искры во все стороны, у крупных — свет.
-static func impact(parent: Node3D, point: Vector3, color: Color, size: float) -> void:
-	if parent == null or not parent.is_inside_tree():
+static func impact(parent: Node3D, point: Vector3, color: Color, size: float, source: Unit = null) -> void:
+	var fx := Fx.make(parent, point, 0.9, source)
+	if fx == null:
 		return
 	var scale := clampf(size / 0.18, 0.7, 1.8)
-	_flash(parent, point, color, 1.2 * scale, 3.5, 0.2)
-	_flash(parent, point, Color(1, 1, 1), 0.45 * scale, 2.5, 0.1)
-	_sparks(parent, point, Vector3.UP, color, int(8 * scale), 0.8 * scale, 160.0)
+	flash(fx, Vector3.ZERO, color, 1.2 * scale, 3.5, 0.2)
+	flash(fx, Vector3.ZERO, Color(1, 1, 1), 0.45 * scale, 2.5, 0.1)
+	sparks(fx, Vector3.ZERO, Vector3.UP, color, int(8 * scale), 0.8 * scale, 160.0)
 	if size >= 0.25:
-		_light_flash(parent, point, color, 5.0, 5.0, 0.3)
+		light_flash(fx, Vector3.ZERO, color, 5.0, 5.0, 0.3)
+
+
+## Взрыв радиусом radius: огненный шар, кольцо по земле до края, искры и свет.
+## point — на земле.
+static func blast(parent: Node, point: Vector3, color: Color, radius: float, source: Unit = null) -> void:
+	var fx := Fx.make(parent, point, 1.0, source)
+	if fx == null:
+		return
+	var core := color.lerp(Color(1, 1, 1), 0.55)
+	var center := Vector3(0, minf(radius * 0.3, 1.2), 0)
+	flash(fx, center, color, radius * 2.2, 3.2, 0.35)
+	flash(fx, center, core, radius * 0.9, 3.0, 0.18)
+	ground_ring(fx, Vector3(0, 0.1, 0), color, radius * 0.25, radius, 0.35, 0.0)
+	sparks(fx, center, Vector3.UP, color, int(clampf(radius * 7.0, 10.0, 40.0)), 1.4, 170.0)
+	light_flash(fx, center + Vector3(0, 0.5, 0), color, 8.0, radius * 2.5, 0.45)
 
 
 ## Промах: над целью всплывает серое «Промах» и тает.
 static func miss(target: Unit) -> void:
-	var parent := target.get_parent() as Node3D if target != null and target.is_inside_tree() else null
-	if parent == null:
+	if target == null or not target.is_inside_tree():
+		return
+	var start := target.global_position + Vector3(randf_range(-0.3, 0.3), 3.6, 0.0)
+	var fx := Fx.make(target.get_parent(), start, MISS_TIME + 0.05)
+	if fx == null:
 		return
 	var label := Label3D.new()
 	label.text = "Промах"
@@ -70,167 +98,163 @@ static func miss(target: Unit) -> void:
 	label.pixel_size = 0.01
 	label.modulate = Color(0.86, 0.86, 0.9)
 	label.outline_modulate = Color(0.05, 0.05, 0.1)
-	parent.add_child(label)
-	var start := target.global_position + Vector3(randf_range(-0.3, 0.3), 3.6, 0.0)
-	label.global_position = start
+	fx.add_child(label)
 	var tween := label.create_tween().set_parallel(true)
-	tween.tween_property(label, "global_position", start + Vector3(0.0, 0.9, 0.0), MISS_TIME) \
+	tween.tween_property(label, "position", Vector3(0.0, 0.9, 0.0), MISS_TIME) \
 		.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tween.tween_property(label, "modulate:a", 0.0, MISS_TIME * 0.5).set_delay(MISS_TIME * 0.5)
 	tween.tween_property(label, "outline_modulate:a", 0.0, MISS_TIME * 0.5).set_delay(MISS_TIME * 0.5)
-	tween.chain().tween_callback(label.queue_free)
 
 
-## Повышение уровня: золотые кольца по земле, столб света и искры вверх.
+## Повышение уровня: золотые кольца по земле, столб света и искры вверх. Идёт за героем.
 static func level_up(hero: Unit) -> void:
 	if not hero.is_inside_tree():
 		return
-	var root := Node3D.new()
-	root.name = "LevelUpFx"
-	hero.add_child(root)
-	# Эффект не крутится вместе с героем.
-	root.top_level = true
-	root.global_position = hero.global_position
+	var fx := Fx.make(hero.get_parent(), hero.global_position, 1.6, hero)
+	if fx == null:
+		return
+	fx.follow_node(hero)
 
-	_ground_ring(root, Vector3(0, 0.08, 0), LEVEL_UP_COLOR, 0.6, 5.5, 0.9, 0.0)
-	_ground_ring(root, Vector3(0, 0.1, 0), Color(1.0, 0.95, 0.7), 0.4, 3.6, 0.7, 0.18)
+	ground_ring(fx, Vector3(0, 0.08, 0), LEVEL_UP_COLOR, 0.6, 5.5, 0.9, 0.0)
+	ground_ring(fx, Vector3(0, 0.1, 0), Color(1.0, 0.95, 0.7), 0.4, 3.6, 0.7, 0.18)
 
-	var beam := MeshInstance3D.new()
-	beam.mesh = _beam_mesh()
-	beam.material_override = _material(LEVEL_UP_COLOR, 2.2, "beam", false)
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.position = Vector3(0, 3.0, 0)
-	root.add_child(beam)
+	var beam := part(fx, beam_mesh(), glow_material(LEVEL_UP_COLOR, 2.2, "beam"), Vector3(0, 3.0, 0))
 	var beam_tween := beam.create_tween().set_parallel()
 	beam_tween.tween_property(beam, "scale", Vector3(1.6, 1.15, 1.6), 1.1).from(Vector3(0.4, 0.6, 0.4)) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_fade(beam, 0.85, 0.25)
+	fade(beam, 0.85, 0.25)
 
-	var particles := _particles(root, _rising_process(), _material(LEVEL_UP_COLOR, 3.0, "dot", true),
-		_quad(0.22), 46, 1.3, 0.55)
-	particles.position = Vector3(0, 0.2, 0)
+	var rising := particles(fx, rising_process(), glow_material(LEVEL_UP_COLOR, 3.0, "dot", true),
+		quad(0.22), 46, 1.3, 0.55)
+	rising.position = Vector3(0, 0.2, 0)
 
-	_light_flash(root, Vector3(0, 1.5, 0), LEVEL_UP_COLOR, 7.0, 8.0, 0.9)
-	_free_after(root, 1.6)
-	# Кольцо следует за героем, пока эффект жив.
-	var follow := func(_v: float) -> void:
-		if is_instance_valid(hero) and is_instance_valid(root):
-			root.global_position = hero.global_position
-	root.create_tween().tween_method(follow, 0.0, 1.0, 1.5)
+	light_flash(fx, Vector3(0, 1.5, 0), LEVEL_UP_COLOR, 7.0, 8.0, 0.9)
 
 
 ## Применение способности: кольцо её цвета у ног, вспышка и искры вверх.
 static func cast_burst(hero: Unit, color: Color) -> void:
-	var parent := hero.get_parent() as Node3D
-	if parent == null or not hero.is_inside_tree():
+	if not hero.is_inside_tree():
 		return
-	var base := hero.global_position
+	var fx := Fx.make(hero.get_parent(), hero.global_position, 1.2, hero)
+	if fx == null:
+		return
 	var bright := color.lerp(Color(1, 1, 1), 0.25)
-	_ground_ring(parent, base + Vector3(0, 0.09, 0), bright, 0.5, 3.4, 0.5, 0.0)
-	_flash(parent, base + Vector3(0, 1.3, 0), bright, 1.9, 2.6, 0.3)
-	var particles := _particles(parent, _rising_process(), _material(bright, 2.8, "dot", true),
-		_quad(0.16), 18, 0.8, 0.9)
-	particles.global_position = base + Vector3(0, 0.3, 0)
-	_free_after(particles, 1.2)
+	ground_ring(fx, Vector3(0, 0.09, 0), bright, 0.5, 3.4, 0.5, 0.0)
+	flash(fx, Vector3(0, 1.3, 0), bright, 1.9, 2.6, 0.3)
+	var rising := particles(fx, rising_process(), glow_material(bright, 2.8, "dot", true),
+		quad(0.16), 18, 0.8, 0.9)
+	rising.position = Vector3(0, 0.3, 0)
 
 
-## Материал для своих светящихся частей (ядро снаряда, шлейф).
+## Материал для своих светящихся частей (ядро снаряда, шлейф). Общий для одинаковых настроек.
+## mask: dot, ring, streak, ribbon, beam (см. mask_texture); billboard — всегда к камере.
 static func glow_material(color: Color, energy: float, mask := "", billboard := false) -> ShaderMaterial:
-	return _material(color, energy, mask, billboard)
+	var key := "%s|%.2f|%s|%s" % [color.to_html(), energy, mask, billboard]
+	if _materials.has(key):
+		return _materials[key]
+	var material := ShaderMaterial.new()
+	material.shader = FX_SHADER
+	material.set_shader_parameter("tint", color)
+	material.set_shader_parameter("energy", energy)
+	material.set_shader_parameter("billboard", billboard)
+	if mask != "":
+		material.set_shader_parameter("mask", mask_texture(mask))
+	_materials[key] = material
+	return material
 
 
-# --- Составные части ---------------------------------------------------------------
+# --- Детали (из них собираются эффекты) ---------------------------------------------
+#
+# Все детали добавляются в эффект fx (обычно Fx) в его локальных координатах at
+# и сами удаляются, когда отыграют.
+
+## Светящаяся часть эффекта без анимации (для своих долгих эффектов).
+static func part(fx: Node3D, mesh: Mesh, material: Material, at := Vector3.ZERO) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.position = at
+	fx.add_child(node)
+	return node
+
 
 ## Мягкая вспышка-«диск», который смотрит в камеру, быстро растёт и гаснет.
-static func _flash(parent: Node3D, point: Vector3, color: Color, size: float, energy: float, time: float) -> void:
-	var flash := MeshInstance3D.new()
-	flash.mesh = _quad(1.0)
-	flash.material_override = _material(color, energy, "dot", true)
-	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(flash)
-	flash.global_position = point
-	var tween := flash.create_tween()
-	tween.tween_property(flash, "scale", Vector3.ONE * size, time).from(Vector3.ONE * size * 0.35) \
+static func flash(fx: Node3D, at: Vector3, color: Color, size: float, energy: float, time: float) -> void:
+	var node := part(fx, quad(1.0), glow_material(color, energy, "dot", true), at)
+	var tween := node.create_tween()
+	tween.tween_property(node, "scale", Vector3.ONE * size, time).from(Vector3.ONE * size * 0.35) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_fade(flash, time, 0.0)
+	fade(node, time, 0.0)
 
 
 ## Кольцо на земле: расходится от radius_from до radius_to и тает.
-static func _ground_ring(parent: Node3D, point: Vector3, color: Color, radius_from: float,
+static func ground_ring(fx: Node3D, at: Vector3, color: Color, radius_from: float,
 		radius_to: float, time: float, delay: float) -> void:
-	var ring := MeshInstance3D.new()
-	ring.mesh = _plane()
-	ring.material_override = _material(color, 2.6, "ring", false)
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ring := part(fx, plane(), glow_material(color, 2.6, "ring"), at)
 	ring.scale = Vector3.ONE * radius_from * 2.0
 	ring.set_instance_shader_parameter("fade", 0.0 if delay > 0.0 else 1.0)
-	parent.add_child(ring)
-	if parent.top_level:
-		ring.position = point
-	else:
-		ring.global_position = point
 	var tween := ring.create_tween()
 	if delay > 0.0:
 		tween.tween_interval(delay)
 		tween.tween_callback(func() -> void: ring.set_instance_shader_parameter("fade", 1.0))
 	tween.tween_property(ring, "scale", Vector3.ONE * radius_to * 2.0, time) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_fade(ring, time * 0.7, delay + time * 0.3)
+	fade(ring, time * 0.7, delay + time * 0.3)
 
 
-## Искры: вытянутые вдоль скорости чёрточки, падают под гравитацией.
-static func _sparks(parent: Node3D, point: Vector3, direction: Vector3, color: Color, amount: int,
+## Искры: вытянутые вдоль скорости чёрточки, летят в direction (с разбросом spread°)
+## и падают под гравитацией.
+static func sparks(fx: Node3D, at: Vector3, direction: Vector3, color: Color, amount: int,
 		strength: float, spread := 55.0) -> void:
-	var process := _spark_process(spread)
-	var particles := _particles(parent, process, _material(color, 4.0, "streak", false),
-		_streak(), maxi(amount, 2), 0.38, 1.0)
-	particles.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
-	particles.speed_scale = 0.85 + 0.3 * strength
+	var node := particles(fx, spark_process(spread), glow_material(color, 4.0, "streak"),
+		streak(), maxi(amount, 2), 0.38, 1.0)
+	node.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	node.speed_scale = 0.85 + 0.3 * strength
+	node.position = at
 	# Направление искр задаём поворотом узла: локальная -Z смотрит в direction (чуть вверх).
 	var aim := (direction + Vector3(0, 0.45, 0)).normalized()
-	particles.global_position = point
 	if absf(aim.dot(Vector3.UP)) < 0.98:
-		particles.look_at(point + aim, Vector3.UP)
-	_free_after(particles, 0.8)
+		node.look_at(node.global_position + aim, Vector3.UP)
+	free_after(node, 0.8)
 
 
-static func _light_flash(parent: Node3D, point: Vector3, color: Color, energy: float, light_range: float,
+## Короткая вспышка света (освещает землю и юнитов вокруг).
+static func light_flash(fx: Node3D, at: Vector3, color: Color, energy: float, light_range: float,
 		time: float) -> void:
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = energy
 	light.omni_range = light_range
 	light.shadow_enabled = false
-	parent.add_child(light)
-	if parent.top_level:
-		light.position = point
-	else:
-		light.global_position = point
+	light.position = at
+	fx.add_child(light)
 	var tween := light.create_tween()
 	tween.tween_property(light, "light_energy", 0.0, time).set_ease(Tween.EASE_IN)
 	tween.tween_callback(light.queue_free)
 
 
-static func _particles(parent: Node3D, process: ParticleProcessMaterial, material: Material, mesh: Mesh,
-		amount: int, lifetime: float, explosiveness: float) -> GPUParticles3D:
-	var particles := GPUParticles3D.new()
-	particles.amount = amount
-	particles.lifetime = lifetime
-	particles.one_shot = true
-	particles.explosiveness = explosiveness
-	particles.local_coords = false
-	particles.process_material = process
-	particles.draw_pass_1 = mesh
-	particles.material_override = material
-	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	particles.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8))
-	parent.add_child(particles)
-	particles.emitting = true
-	return particles
+## Одноразовый выброс частиц (частицы живут в мире, а не в узле).
+static func particles(fx: Node3D, process: ParticleProcessMaterial, material: Material, mesh: Mesh,
+		amount: int, p_lifetime: float, explosiveness: float) -> GPUParticles3D:
+	var node := GPUParticles3D.new()
+	node.amount = amount
+	node.lifetime = p_lifetime
+	node.one_shot = true
+	node.explosiveness = explosiveness
+	node.local_coords = false
+	node.process_material = process
+	node.draw_pass_1 = mesh
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 8, 8))
+	fx.add_child(node)
+	node.emitting = true
+	return node
 
 
-## Через delay плавно гасит экземпляр (fade 1 → 0) за duration, затем удаляет узел.
-static func _fade(node: GeometryInstance3D, duration: float, delay: float) -> void:
+## Через delay плавно гасит часть (fade 1 → 0) за duration, затем удаляет её.
+static func fade(node: GeometryInstance3D, duration: float, delay: float) -> void:
 	var set_fade := func(value: float) -> void:
 		node.set_instance_shader_parameter("fade", value)
 	var tween := node.create_tween()
@@ -241,7 +265,7 @@ static func _fade(node: GeometryInstance3D, duration: float, delay: float) -> vo
 
 
 ## Удаляет узел через seconds (твин живёт на самом узле — безопасно).
-static func _free_after(node: Node, seconds: float) -> void:
+static func free_after(node: Node, seconds: float) -> void:
 	var tween := node.create_tween()
 	tween.tween_interval(seconds)
 	tween.tween_callback(node.queue_free)
@@ -249,24 +273,9 @@ static func _free_after(node: Node, seconds: float) -> void:
 
 # --- Кэш ресурсов -------------------------------------------------------------------
 
-static func _material(color: Color, energy: float, mask: String, billboard: bool) -> ShaderMaterial:
-	var key := "%s|%.2f|%s|%s" % [color.to_html(), energy, mask, billboard]
-	if _materials.has(key):
-		return _materials[key]
-	var material := ShaderMaterial.new()
-	material.shader = FX_SHADER
-	material.set_shader_parameter("tint", color)
-	material.set_shader_parameter("energy", energy)
-	material.set_shader_parameter("billboard", billboard)
-	if mask != "":
-		material.set_shader_parameter("mask", _texture(mask))
-	_materials[key] = material
-	return material
-
-
 ## Маски: dot — мягкая точка, ring — кольцо, streak — мягкая чёрточка,
 ## ribbon — полоса с мягкими краями (поперёк U), beam — столб, гаснущий кверху.
-static func _texture(kind: String) -> Texture2D:
+static func mask_texture(kind: String) -> Texture2D:
 	if _textures.has(kind):
 		return _textures[kind]
 	var gradient := Gradient.new()
@@ -313,7 +322,7 @@ static func _texture(kind: String) -> Texture2D:
 	return texture
 
 
-static func _quad(size: float) -> QuadMesh:
+static func quad(size: float) -> QuadMesh:
 	var key := "quad%.2f" % size
 	if not _meshes.has(key):
 		var quad := QuadMesh.new()
@@ -322,7 +331,7 @@ static func _quad(size: float) -> QuadMesh:
 	return _meshes[key]
 
 
-static func _streak() -> QuadMesh:
+static func streak() -> QuadMesh:
 	if not _meshes.has("streak"):
 		var quad := QuadMesh.new()
 		quad.size = Vector2(0.05, 0.32)
@@ -330,7 +339,7 @@ static func _streak() -> QuadMesh:
 	return _meshes["streak"]
 
 
-static func _plane() -> PlaneMesh:
+static func plane() -> PlaneMesh:
 	if not _meshes.has("plane"):
 		var plane := PlaneMesh.new()
 		plane.size = Vector2(1, 1)
@@ -338,7 +347,7 @@ static func _plane() -> PlaneMesh:
 	return _meshes["plane"]
 
 
-static func _beam_mesh() -> CylinderMesh:
+static func beam_mesh() -> CylinderMesh:
 	if not _meshes.has("beam"):
 		var beam := CylinderMesh.new()
 		beam.top_radius = 0.55
@@ -352,7 +361,7 @@ static func _beam_mesh() -> CylinderMesh:
 	return _meshes["beam"]
 
 
-static func _fade_ramp() -> GradientTexture1D:
+static func fade_ramp() -> GradientTexture1D:
 	if not _textures.has("ramp"):
 		var gradient := Gradient.new()
 		gradient.set_color(0, Color(1, 1, 1, 1))
@@ -364,7 +373,7 @@ static func _fade_ramp() -> GradientTexture1D:
 	return _textures["ramp"]
 
 
-static func _spark_process(spread: float) -> ParticleProcessMaterial:
+static func spark_process(spread: float) -> ParticleProcessMaterial:
 	var key := "spark%d" % int(spread)
 	if _processes.has(key):
 		return _processes[key]
@@ -380,12 +389,12 @@ static func _spark_process(spread: float) -> ParticleProcessMaterial:
 	process.scale_max = 1.3
 	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	process.emission_sphere_radius = 0.08
-	process.color_ramp = _fade_ramp()
+	process.color_ramp = fade_ramp()
 	_processes[key] = process
 	return process
 
 
-static func _rising_process() -> ParticleProcessMaterial:
+static func rising_process() -> ParticleProcessMaterial:
 	if _processes.has("rising"):
 		return _processes["rising"]
 	var process := ParticleProcessMaterial.new()
@@ -403,6 +412,6 @@ static func _rising_process() -> ParticleProcessMaterial:
 	process.damping_max = 1.2
 	process.scale_min = 0.5
 	process.scale_max = 1.2
-	process.color_ramp = _fade_ramp()
+	process.color_ramp = fade_ramp()
 	_processes["rising"] = process
 	return process

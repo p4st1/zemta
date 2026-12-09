@@ -219,6 +219,7 @@ class Detonate extends Ability:
 ## (команде игрока, если это заряд союзника); врагам — нет.
 class NitroCharge extends Node3D:
 	const RADIUS := 3.5
+	const BLAST_COLOR := Color(1.0, 0.5, 0.12)
 
 	var owner_hero: Hero = null
 	var damage := 0.0
@@ -246,11 +247,9 @@ class NitroCharge extends Node3D:
 		_blink = fmod(_blink + delta, 1.0)
 		_light.visible = _blink < 0.25
 
+	## Заряд видят только союзники Тайлера.
 	func _seen_by_player() -> bool:
-		var game := Game.instance
-		if game == null or game.player_hero == null or owner_hero == null or not is_instance_valid(owner_hero):
-			return true
-		return not game.player_hero.is_enemy_of(owner_hero)
+		return Fx.is_seen(Fx.Seen.ALLIES, owner_hero, global_position)
 
 	func explode() -> void:
 		if owner_hero != null and is_instance_valid(owner_hero):
@@ -263,28 +262,9 @@ class NitroCharge extends Node3D:
 				var distance := Vector2(unit.global_position.x - center.x, unit.global_position.z - center.z).length()
 				if distance - unit.collision_radius <= RADIUS:
 					unit.take_damage(damage, owner_hero, Unit.DamageType.MAGICAL)
-		Tyler.show_blast(get_parent(), global_position, RADIUS)
+		var caster: Unit = owner_hero if owner_hero != null and is_instance_valid(owner_hero) else null
+		CombatFx.blast(get_parent(), global_position, BLAST_COLOR, RADIUS, caster)
 		queue_free()
-
-
-## Вспышка взрыва: огненный шар растёт до радиуса и гаснет.
-static func show_blast(parent: Node, point: Vector3, radius: float) -> void:
-	if parent == null:
-		return
-	var ball := _part(SphereMesh.new(), Color(1.0, 0.55, 0.15), Vector3.ZERO)
-	var material := (ball.mesh as SphereMesh).material as StandardMaterial3D
-	material.emission_enabled = true
-	material.emission = Color(1.0, 0.45, 0.1)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	parent.add_child(ball)
-	ball.global_position = point + Vector3(0, 0.3, 0)
-	ball.scale = Vector3.ONE * 0.3
-	var tween := ball.create_tween().set_parallel()
-	tween.tween_property(ball, "scale", Vector3(radius, radius * 0.6, radius), 0.25) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(material, "albedo_color:a", 0.0, 0.35).set_delay(0.1)
-	tween.chain().tween_callback(ball.queue_free)
 
 
 # =====================================================================================

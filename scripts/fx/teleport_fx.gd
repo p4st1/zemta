@@ -1,7 +1,8 @@
 class_name TeleportFx
-extends Node3D
+extends Fx
 ## Телепортация: круг света на земле, столб и огоньки, которые кружат и поднимаются.
 ## Ставится у героя и в точке прибытия; разгорается по мере подготовки (set_progress).
+## Видна всем, даже сквозь туман (как в Dota: телепорт врага не спрячешь).
 ##
 ##   var fx := TeleportFx.spawn(parent, point, color)
 ##   fx.set_progress(0.5)   — каждый кадр подготовки (0..1)
@@ -22,31 +23,30 @@ var _orbs: Array[MeshInstance3D] = []
 var _particles: GPUParticles3D = null
 var _light: OmniLight3D = null
 var _spin := 0.0
-var _ending := false
 
 
 static func spawn(parent: Node, point: Vector3, p_color: Color) -> TeleportFx:
 	var fx := TeleportFx.new()
 	fx.name = "TeleportFx"
 	fx.color = p_color
-	parent.add_child(fx)
-	fx.global_position = Vector3(point.x, 0.0, point.z)
-	return fx
+	fx.seen_by = Fx.Seen.ALWAYS
+	return fx.place(parent, Vector3(point.x, 0.0, point.z)) as TeleportFx
 
 
 func _ready() -> void:
 	var bright := color.lerp(Color.WHITE, 0.3)
-	_glow = _part(CombatFx._plane(), CombatFx.glow_material(color, 1.6, "dot"), Vector3(0, 0.06, 0))
-	_ring = _part(CombatFx._plane(), CombatFx.glow_material(bright, 2.8, "ring"), Vector3(0, 0.08, 0))
-	_beam = _part(CombatFx._beam_mesh(), CombatFx.glow_material(bright, 2.6, "beam"), Vector3(0, 3.0, 0))
+	_glow = CombatFx.part(self, CombatFx.plane(), CombatFx.glow_material(color, 1.6, "dot"), Vector3(0, 0.06, 0))
+	_ring = CombatFx.part(self, CombatFx.plane(), CombatFx.glow_material(bright, 2.8, "ring"), Vector3(0, 0.08, 0))
+	_beam = CombatFx.part(self, CombatFx.beam_mesh(), CombatFx.glow_material(bright, 2.6, "beam"), Vector3(0, 3.0, 0))
+	var orb_material := CombatFx.glow_material(Color.WHITE.lerp(color, 0.5), 4.0, "dot", true)
 	for k in ORB_COUNT:
-		_orbs.append(_part(CombatFx._quad(0.5), CombatFx.glow_material(Color.WHITE.lerp(color, 0.5), 4.0, "dot", true), Vector3.ZERO))
+		_orbs.append(CombatFx.part(self, CombatFx.quad(0.5), orb_material))
 	_particles = GPUParticles3D.new()
 	_particles.amount = 24
 	_particles.lifetime = 1.1
 	_particles.local_coords = false
-	_particles.process_material = CombatFx._rising_process()
-	_particles.draw_pass_1 = CombatFx._quad(0.14)
+	_particles.process_material = CombatFx.rising_process()
+	_particles.draw_pass_1 = CombatFx.quad(0.14)
 	_particles.material_override = CombatFx.glow_material(bright, 3.0, "dot", true)
 	_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_particles.visibility_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 8, 6))
@@ -62,7 +62,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if _ending:
+	if is_stopping():
 		return
 	_spin += delta * SPIN_SPEED * (1.0 + 1.5 * progress)
 	var pulse := 1.0 + 0.06 * sin(_spin * 3.0)
@@ -91,31 +91,27 @@ func set_progress(value: float) -> void:
 
 ## Переход состоялся: вспышка, кольцо расходится, всё гаснет.
 func burst() -> void:
-	if _ending:
+	if is_stopping():
 		return
 	var bright := color.lerp(Color.WHITE, 0.4)
-	CombatFx._ground_ring(self, global_position + Vector3(0, 0.1, 0), bright, 0.6, 4.2, 0.6, 0.0)
-	CombatFx._flash(self, global_position + Vector3(0, 1.3, 0), bright, 3.2, 3.0, 0.4)
-	CombatFx._light_flash(self, global_position + Vector3(0, 1.5, 0), color, 8.0, 7.0, 0.7)
-	_end(0.5)
+	CombatFx.ground_ring(self, Vector3(0, 0.1, 0), bright, 0.6, 4.2, 0.6, 0.0)
+	CombatFx.flash(self, Vector3(0, 1.3, 0), bright, 3.2, 3.0, 0.4)
+	CombatFx.light_flash(self, Vector3(0, 1.5, 0), color, 8.0, 7.0, 0.7)
+	# Вспышка, кольцо и огоньки живут дольше самого круга — даём им доиграть.
+	stop(0.5, 0.8)
 
 
 ## Прервали: быстро гаснет.
 func cancel() -> void:
-	_end(0.25)
+	stop(0.25, 0.8)
 
 
-func _end(time: float) -> void:
-	if _ending:
-		return
-	_ending = true
+func _on_stop(fade_time: float) -> void:
 	_particles.emitting = false
 	var tween := create_tween().set_parallel()
-	tween.tween_method(_set_fade_all, 1.0, 0.0, time)
-	tween.tween_property(_light, "light_energy", 0.0, time)
-	tween.tween_property(_beam, "scale:y", _beam.scale.y * 1.6, time)
-	tween.chain().tween_interval(0.8)
-	tween.chain().tween_callback(queue_free)
+	tween.tween_method(_set_fade_all, 1.0, 0.0, fade_time)
+	tween.tween_property(_light, "light_energy", 0.0, fade_time)
+	tween.tween_property(_beam, "scale:y", _beam.scale.y * 1.6, fade_time)
 
 
 func _set_fade_all(value: float) -> void:
@@ -125,12 +121,3 @@ func _set_fade_all(value: float) -> void:
 	for orb in _orbs:
 		orb.set_instance_shader_parameter("fade", value)
 
-
-func _part(mesh: Mesh, material: Material, at: Vector3) -> MeshInstance3D:
-	var part := MeshInstance3D.new()
-	part.mesh = mesh
-	part.material_override = material
-	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.position = at
-	add_child(part)
-	return part
