@@ -274,23 +274,72 @@ class FlowerBed extends Ability:
 			spot = Terrain.on_ground(NavigationServer3D.map_get_closest_point(map, Terrain.on_ground(spot)))
 			var flower := Flower.new()
 			flower.caster = owner
-			flower.team = owner.team
-			flower.lifetime = get_value("lifetime")
+			flower.duration = get_value("lifetime")
 			flower.root_time = get_value("root")
 			flower.attack_speed = get_value("attack_speed")
 			flower.armor = get_value("armor")
 			flower.buff_duration = get_value("buff_duration")
-			flower.position = spot
-			owner.get_parent().add_child(flower)
+			flower.place(owner.get_parent(), spot)
 
 
 ## Цветок из «Цветника». Срабатывает один раз на первого героя, который на него наступил
 ## (крипы цветы не трогают, иначе на линии их сразу бы растоптали). Пока распускается
-## (ARM_TIME), не срабатывает: врагу под ногами можно успеть отойти.
-class Flower extends Node3D:
-	const MODEL := preload("res://assets/heroes/hummingbird/flower.glb")
+## (ARM_TIME), не срабатывает: врагу под ногами можно успеть отойти. Картинка — FlowerFx.
+class Flower extends AreaEffect:
 	const TRIGGER_RADIUS := 0.55
 	const ARM_TIME := 0.4
+
+	var root_time := 1.2
+	var attack_speed := 30.0
+	var armor := 3.0
+	var buff_duration := 6.0
+
+	func _init() -> void:
+		radius = TRIGGER_RADIUS
+		arm_time = ARM_TIME
+		affects = Affects.ALL
+		heroes_only = true
+		duration = 20.0
+		with_fx(Hummingbird.flower_fx)
+
+	func _on_start() -> void:
+		SoundFx.play(self, Hummingbird.SOUND_BLOOM)
+
+	func _on_tick(units: Array[Unit]) -> void:
+		if not units.is_empty():
+			trigger(units[0] as Hero)
+
+	## Наступили: враг замирает, союзник получает бонусы. Цветок разлетается.
+	func trigger(hero: Hero) -> void:
+		if hero == null or not is_armed():
+			return
+		var enemy := hero.team != team
+		# Цветок сейчас исчезнет — звук остаётся в его точке.
+		SoundFx.play_at(self, global_position, SOUND_FLOWER_ROOT if enemy else SOUND_FLOWER_BUFF)
+		if enemy:
+			var root := Modifier.root(get_caster(), root_time)
+			root.icon = Hummingbird.ICON_FLOWER_BED
+			root.apply_to(hero)
+		else:
+			var buff := Modifier.new(&"flower_bed", get_caster(), buff_duration).named("Цветник")
+			buff.icon = Hummingbird.ICON_FLOWER_BED
+			buff \
+				.with_bonus(Unit.Stat.ATTACK_SPEED, attack_speed) \
+				.with_bonus(Unit.Stat.ARMOR, armor).apply_to(hero)
+		var color: Color = FlowerFx.PETAL_TINT.get(team, Color.WHITE) * Color(1.0, 0.6, 0.8)
+		CombatFx.impact(get_parent() as Node3D, global_position + Vector3.UP * 0.5, color, 0.35, get_caster())
+		if fx is FlowerFx:
+			(fx as FlowerFx).burst()
+		end()
+
+	func _fx_fade_time(_expired: bool) -> float:
+		return FlowerFx.WILT_TIME
+
+
+## Картинка цветка: распускается, покачивается; при срабатывании разлетается,
+## по времени — вянет (уходит в землю).
+class FlowerFx extends Fx:
+	const MODEL := preload("res://assets/heroes/hummingbird/flower.glb")
 	const WILT_TIME := 0.35
 	const MODEL_SCALE := 2.0
 	## Светящееся кольцо под цветком — где он сработает (и что это не простой цветок карты).
@@ -301,23 +350,13 @@ class Flower extends Node3D:
 		Unit.Team.DUSK: Color(0.62, 0.55, 1.0),
 	}
 
-	var caster: Unit = null
 	var team: Unit.Team = Unit.Team.DAWN
-	var lifetime := 20.0
-	var root_time := 1.2
-	var attack_speed := 30.0
-	var armor := 3.0
-	var buff_duration := 6.0
-
-	var used := false
-	var _life := 0.0
-	var _arm_left := ARM_TIME
 	var _model: Node3D = null
+	var _ring: MeshInstance3D = null
 	var _animation: AnimationPlayer = null
+	var _bursting := false
 
 	func _ready() -> void:
-		add_to_group("hummingbird_flowers")
-		_life = lifetime
 		_model = MODEL.instantiate() as Node3D
 		_model.scale = Vector3.ONE * MODEL_SCALE
 		_model.rotation.y = randf() * TAU
@@ -335,82 +374,56 @@ class Flower extends Node3D:
 		_animation.get_animation(&"idle").loop_mode = Animation.LOOP_LINEAR
 		_animation.play(&"bloom")
 		_animation.queue(&"idle")
-		SoundFx.play(self, Hummingbird.SOUND_BLOOM)
 
-	func _physics_process(delta: float) -> void:
-		if used:
+	## Цветок сработал: кольцо пропадает, лепестки разлетаются (анимация burst).
+	func burst() -> void:
+		if is_stopping():
 			return
-		_life -= delta
-		if _life <= 0.0:
-			_wilt()
-			return
-		_arm_left -= delta
-		if _arm_left > 0.0:
-			return
-		for node in get_tree().get_nodes_in_group("heroes"):
-			var hero := node as Hero
-			if hero == null or not Unit.is_valid_target(hero):
-				continue
-			if hero.flat_distance_to(global_position) <= TRIGGER_RADIUS + hero.collision_radius:
-				trigger(hero)
-				return
-
-	## Наступили: враг замирает, союзник получает бонусы. Цветок разлетается.
-	func trigger(hero: Hero) -> void:
-		if used:
-			return
-		used = true
-		# Цветок сейчас исчезнет — звук остаётся в его точке.
-		SoundFx.play_at(self, global_position, SOUND_FLOWER_ROOT if hero.team != team else SOUND_FLOWER_BUFF)
-		if hero.team != team:
-			var root := Modifier.root(caster, root_time)
-			root.icon = Hummingbird.ICON_FLOWER_BED
-			root.apply_to(hero)
-		else:
-			var buff := Modifier.new(&"flower_bed", caster, buff_duration).named("Цветник")
-			buff.icon = Hummingbird.ICON_FLOWER_BED
-			buff \
-				.with_bonus(Unit.Stat.ATTACK_SPEED, attack_speed) \
-				.with_bonus(Unit.Stat.ARMOR, armor).apply_to(hero)
-		var color: Color = PETAL_TINT.get(team, Color.WHITE) * Color(1.0, 0.6, 0.8)
-		CombatFx.impact(get_parent() as Node3D, global_position + Vector3.UP * 0.5, color, 0.35)
-		var ring := get_node_or_null("Ring")
-		if ring != null:
-			ring.queue_free()
+		_bursting = true
+		if _ring != null:
+			_ring.queue_free()
+			_ring = null
 		_animation.play(&"burst")
-		_animation.animation_finished.connect(func(_clip: StringName) -> void: queue_free())
+		stop(0.0, _animation.get_animation(&"burst").length)
+
+	## Время вышло: цветок уходит в землю.
+	func _on_stop(fade_time: float) -> void:
+		if _bursting:
+			return
+		var tween := create_tween().set_parallel(true)
+		tween.tween_property(_model, "scale", Vector3.ONE * 0.01, fade_time) \
+			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		if _ring != null:
+			tween.tween_property(_ring, "scale", Vector3(0.01, 0.15, 0.01), fade_time)
 
 	func _add_ring() -> void:
 		var torus := TorusMesh.new()
-		torus.inner_radius = TRIGGER_RADIUS + 0.35
-		torus.outer_radius = TRIGGER_RADIUS + 0.45
+		torus.inner_radius = Flower.TRIGGER_RADIUS + 0.35
+		torus.outer_radius = Flower.TRIGGER_RADIUS + 0.45
 		torus.rings = 32
 		torus.ring_segments = 6
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.albedo_color = RING_COLOR * PETAL_TINT.get(team, Color.WHITE)
-		var ring := MeshInstance3D.new()
-		ring.name = "Ring"
-		ring.mesh = torus
-		ring.material_override = material
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.scale = Vector3(1.0, 0.15, 1.0)
-		ring.position.y = 0.03
-		add_child(ring)
-		ring.scale = Vector3(0.01, 0.15, 0.01)
-		create_tween().tween_property(ring, "scale", Vector3(1.0, 0.15, 1.0), ARM_TIME) \
+		_ring = MeshInstance3D.new()
+		_ring.name = "Ring"
+		_ring.mesh = torus
+		_ring.material_override = material
+		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_ring.position.y = 0.03
+		add_child(_ring)
+		_ring.scale = Vector3(0.01, 0.15, 0.01)
+		create_tween().tween_property(_ring, "scale", Vector3(1.0, 0.15, 1.0), Flower.ARM_TIME) \
 			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-	## Время вышло: цветок вянет (уходит в землю) и исчезает.
-	func _wilt() -> void:
-		used = true
-		var tween := create_tween().set_parallel(true)
-		tween.tween_property(_model, "scale", Vector3.ONE * 0.01, WILT_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-		var ring := get_node_or_null("Ring") as Node3D
-		if ring != null:
-			tween.tween_property(ring, "scale", Vector3(0.01, 0.15, 0.01), WILT_TIME)
-		tween.chain().tween_callback(queue_free)
+
+static func flower_fx(area: AreaEffect) -> Fx:
+	var fx := FlowerFx.new()
+	fx.name = "FlowerFx"
+	fx.team = area.team
+	fx.source = area.get_caster()
+	return fx.place(area.get_parent(), area.global_position)
 
 
 class SwiftDash extends Ability:

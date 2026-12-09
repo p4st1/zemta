@@ -900,14 +900,15 @@ func _ink_cloud_escape() -> Vector3:
 		var cloud := node as Inkwell.InkCloudArea
 		if cloud == null or not cloud.is_active() or not hero.is_enemy_of(cloud.caster):
 			continue
-		if hero.flat_distance_to(cloud.point) > cloud.radius + 0.3:
+		var center := cloud.global_position
+		if hero.flat_distance_to(center) > cloud.radius + 0.3:
 			continue
-		var away := hero.global_position - cloud.point
+		var away := hero.global_position - center
 		away.y = 0.0
 		if away.length() < 0.1:
-			away = hero.get_respawn_point() - cloud.point
+			away = hero.get_respawn_point() - center
 			away.y = 0.0
-		return cloud.point + away.normalized() * (cloud.radius + 1.2)
+		return center + away.normalized() * (cloud.radius + 1.2)
 	return Vector3.INF
 
 

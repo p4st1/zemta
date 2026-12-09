@@ -162,12 +162,11 @@ class Nitroglycerin extends Ability:
 	func _on_cast(_unit: Unit, point: Vector3) -> void:
 		_forget_gone()
 		while charges.size() >= int(get_value("max_charges")):
-			charges.pop_front().queue_free()
+			charges.pop_front().end()
 		var charge := NitroCharge.new()
-		charge.owner_hero = owner
+		charge.caster = owner
 		charge.damage = get_value("damage")
-		owner.get_tree().current_scene.add_child(charge)
-		charge.global_position = Vector3(point.x, 0.0, point.z)
+		charge.place(owner.get_tree().current_scene, Vector3(point.x, 0.0, point.z))
 		charges.append(charge)
 
 	## Взорвать все заряды. Возвращает, сколько взорвалось.
@@ -184,7 +183,8 @@ class Nitroglycerin extends Ability:
 		return charges.size()
 
 	func _forget_gone() -> void:
-		charges.assign(charges.filter(func(c: NitroCharge) -> bool: return is_instance_valid(c)))
+		charges.assign(charges.filter(func(c: Object) -> bool:
+			return is_instance_valid(c) and (c as NitroCharge).is_active()))
 
 
 ## Доп. способность: подрыв всех зарядов. Уровень — как у Нитроглицерина, отдельно не учится.
@@ -215,56 +215,64 @@ class Detonate extends Ability:
 		(owner as Tyler).nitro.detonate_all()
 
 
-## Заряд на земле: связка шашек с мигающим огоньком. Видна только своей команде
-## (команде игрока, если это заряд союзника); врагам — нет.
-class NitroCharge extends Node3D:
+## Заряд на земле: зона без времени жизни, взрывается по «Подрыву».
+## Картинку (связку шашек с мигающим огоньком) видят только союзники Тайлера.
+class NitroCharge extends AreaEffect:
 	const RADIUS := 3.5
 	const BLAST_COLOR := Color(1.0, 0.5, 0.12)
 
-	var owner_hero: Hero = null
 	var damage := 0.0
+
+	func _init() -> void:
+		radius = RADIUS
+		with_fx(Tyler.nitro_fx)
+
+	## Взрыв: урон врагам в радиусе, огненная вспышка; заряд исчезает.
+	func explode() -> void:
+		if not is_active():
+			return
+		var attacker := get_caster()
+		if attacker != null:
+			for unit in units_inside():
+				unit.take_damage(damage, attacker, Unit.DamageType.MAGICAL)
+		CombatFx.blast(get_parent(), global_position, BLAST_COLOR, RADIUS, attacker)
+		end()
+
+	## Шашки пропадают сразу: их место занимает вспышка (или заряд просто сняли).
+	func _fx_fade_time(_expired: bool) -> float:
+		return 0.0
+
+
+## Картинка заряда: три шашки и мигающий огонёк.
+class NitroFx extends Fx:
+	const STICK_COLOR := Color(0.75, 0.16, 0.12)
+	const LIGHT_COLOR := Color(1.0, 0.3, 0.1)
+
+	var _light: Node3D = null
 	var _blink := 0.0
-	var _light: MeshInstance3D = null
 
 	func _ready() -> void:
 		for i in 3:
-			var stick := Tyler._part(CylinderMesh.new(), Color(0.75, 0.16, 0.12), Vector3((i - 1) * 0.09, 0.07, 0))
+			var stick := Tyler._part(CylinderMesh.new(), STICK_COLOR, Vector3((i - 1) * 0.09, 0.07, 0))
 			(stick.mesh as CylinderMesh).top_radius = 0.05
 			(stick.mesh as CylinderMesh).bottom_radius = 0.05
 			(stick.mesh as CylinderMesh).height = 0.32
 			stick.rotation.x = PI * 0.5
 			add_child(stick)
-		_light = Tyler._part(SphereMesh.new(), Color(1.0, 0.3, 0.1), Vector3(0, 0.15, 0))
-		(_light.mesh as SphereMesh).radius = 0.04
-		(_light.mesh as SphereMesh).height = 0.08
-		((_light.mesh as SphereMesh).material as StandardMaterial3D).emission_enabled = true
-		((_light.mesh as SphereMesh).material as StandardMaterial3D).emission = Color(1.0, 0.3, 0.1)
-		add_child(_light)
-		visible = _seen_by_player()
+		_light = CombatFx.part(self, CombatFx.quad(0.24),
+			CombatFx.glow_material(LIGHT_COLOR, 3.0, "dot", true), Vector3(0, 0.17, 0))
 
 	func _process(delta: float) -> void:
-		visible = _seen_by_player()
 		_blink = fmod(_blink + delta, 1.0)
 		_light.visible = _blink < 0.25
 
-	## Заряд видят только союзники Тайлера.
-	func _seen_by_player() -> bool:
-		return Fx.is_seen(Fx.Seen.ALLIES, owner_hero, global_position)
 
-	func explode() -> void:
-		if owner_hero != null and is_instance_valid(owner_hero):
-			var center := global_position
-			for node in owner_hero.get_tree().get_nodes_in_group("units"):
-				var unit := node as Unit
-				if unit == null or not owner_hero.is_enemy_of(unit) or not Unit.is_valid_target(unit) \
-						or unit.kind == Unit.Kind.BUILDING:
-					continue
-				var distance := Vector2(unit.global_position.x - center.x, unit.global_position.z - center.z).length()
-				if distance - unit.collision_radius <= RADIUS:
-					unit.take_damage(damage, owner_hero, Unit.DamageType.MAGICAL)
-		var caster: Unit = owner_hero if owner_hero != null and is_instance_valid(owner_hero) else null
-		CombatFx.blast(get_parent(), global_position, BLAST_COLOR, RADIUS, caster)
-		queue_free()
+static func nitro_fx(area: AreaEffect) -> Fx:
+	var fx := NitroFx.new()
+	fx.name = "NitroFx"
+	fx.seen_by = Fx.Seen.ALLIES
+	fx.source = area.get_caster()
+	return fx.place(area.get_parent(), area.global_position)
 
 
 # =====================================================================================

@@ -604,28 +604,77 @@ class InkCloud extends Ability:
 		cloud.miss = get_value("miss") / 100.0
 		cloud.slow = get_value("slow") / 100.0
 		cloud.from = (owner as Inkwell).get_siphon_position()
-		cloud.point = point
-		owner.get_parent().add_child(cloud)
+		cloud.place(owner.get_parent(), point)
 		SoundFx.play(owner, SOUND_CLOUD_THROW)
 
 
-## Само облако: сначала летит сгусток, потом клубы чернил висят и тают.
-class InkCloudArea extends Node3D:
+## Само облако: пока летит сгусток, зона взводится; потом враги в облаке
+## промахиваются и ходят медленнее. Картинка — InkCloudFx.
+class InkCloudArea extends AreaEffect:
 	const TICK := 0.2
 	## Сколько держится эффект после выхода из облака.
 	const LINGER := 0.5
 	const FLIGHT_TIME := 0.35
 	const FADE_TIME := 0.6
+
+	var miss := 0.25
+	var slow := 0.15
+	## Откуда вылетает сгусток (сифон Inkwell).
+	var from := Vector3.ZERO
+	## Чьи промахи уже слушаем (звук промаха в облаке).
+	var _listening := {}
+
+	func _init() -> void:
+		arm_time = FLIGHT_TIME
+		tick_interval = TICK
+		# В облаке — если в нём хотя бы половина тела.
+		edge_overlap = 0.5
+		with_fx(Inkwell.ink_cloud_fx)
+
+	func _on_start() -> void:
+		add_to_group("ink_clouds")
+
+	func _on_armed() -> void:
+		if fx is InkCloudFx:
+			(fx as InkCloudFx).land()
+		CombatFx.impact(get_parent() as Node3D, global_position + Vector3(0, 0.4, 0), Inkwell.SPIT_COLOR,
+			0.35, get_caster())
+		SoundFx.play_at(self, global_position, SOUND_CLOUD_LAND)
+
+	func _on_tick(units: Array[Unit]) -> void:
+		var attacker := get_caster()
+		if attacker == null:
+			return
+		for unit in units:
+			var blind := Modifier.new(&"ink_blind", attacker, LINGER) \
+				.named("Чернила: промах %d%%, скорость −%d%%" % [roundi(miss * 100.0), roundi(slow * 100.0)]) \
+				.as_debuff(Color(0.3, 0.24, 0.62)) \
+				.with_bonus(Unit.Stat.MISS_CHANCE, miss) \
+				.with_percent(Unit.Stat.MOVE_SPEED, -slow)
+			blind.icon = Inkwell.ICON_INK_CLOUD
+			blind.apply_to(unit)
+			# Промахиваются только те, кто атакует (Actor); у щупалец и т.п. сигнала нет.
+			if not _listening.has(unit) and unit.has_signal(&"attack_missed"):
+				_listening[unit] = true
+				unit.attack_missed.connect(_on_blinded_miss.bind(unit))
+
+	func _fx_fade_time(_expired: bool) -> float:
+		return FADE_TIME
+
+	## Промах ослеплённого врага — глухой «пф» у него.
+	func _on_blinded_miss(_target: Unit, unit: Unit) -> void:
+		if is_instance_valid(unit) and Modifier.find_on(unit, &"ink_blind") != null:
+			SoundFx.play(unit, SOUND_CLOUD_MISS)
+
+
+## Картинка облака: летящий сгусток, затем пятно, кайма и клубы чернил; гаснет плавно.
+class InkCloudFx extends Fx:
 	const PUFFS := 11
 	const CLOUD_COLOR := Color(0.07, 0.05, 0.16, 0.5)
 
-	var caster: Unit = null
 	var radius := 2.4
-	var duration := 4.0
-	var miss := 0.25
-	var slow := 0.15
+	## Откуда летит сгусток (в мире).
 	var from := Vector3.ZERO
-	var point := Vector3.ZERO
 
 	var _glob: MeshInstance3D = null
 	var _cloud: Node3D = null
@@ -633,18 +682,11 @@ class InkCloudArea extends Node3D:
 	var _puff_seeds: Array[Vector3] = []
 	var _material: StandardMaterial3D = null
 	var _flight := 0.0
-	var _life := 0.0
-	var _tick := 0.0
+	var _time := 0.0
 	var _landed := false
-	var _fading := 0.0
 	var _sound: AudioStreamPlayer3D = null
-	## Чьи промахи уже слушаем (звук промаха в облаке).
-	var _listening := {}
 
 	func _ready() -> void:
-		add_to_group("ink_clouds")
-		top_level = true
-		global_position = Vector3.ZERO
 		_material = StandardMaterial3D.new()
 		_material.albedo_color = CLOUD_COLOR
 		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -654,54 +696,32 @@ class InkCloudArea extends Node3D:
 		_glob.mesh = Inkwell._sphere(0.22)
 		_glob.material_override = Inkwell._material(Inkwell.INK_COLOR, 0.3)
 		add_child(_glob)
-		_glob.global_position = from
-		_life = duration
 
 	func _process(delta: float) -> void:
 		if not _landed:
-			_flight = minf(1.0, _flight + delta / FLIGHT_TIME)
+			# Сгусток летит дугой; садится, когда зона скажет land().
+			_flight = minf(1.0, _flight + delta / InkCloudArea.FLIGHT_TIME)
 			var arc := sin(_flight * PI) * 1.4
-			_glob.global_position = from.lerp(point + Vector3(0, 0.2, 0), _flight) + Vector3(0, arc, 0)
+			_glob.global_position = from.lerp(global_position + Vector3(0, 0.2, 0), _flight) + Vector3(0, arc, 0)
 			_glob.scale = Vector3.ONE * (1.0 + _flight * 0.4)
-			if _flight >= 1.0:
-				_land()
 			return
-		var t := duration - _life
+		_time += delta
 		for i in _puffs.size():
 			var seed := _puff_seeds[i]
-			var puff := _puffs[i]
-			puff.position.y = seed.y + sin(t * 1.3 + seed.x * 3.0) * 0.12
-			puff.rotation.y += delta * (0.2 + 0.1 * (i % 3))
+			_puffs[i].position.y = seed.y + sin(_time * 1.3 + seed.x * 3.0) * 0.12
+			_puffs[i].rotation.y += delta * (0.2 + 0.1 * (i % 3))
 		# Облако расползается в первые доли секунды.
 		_cloud.scale = _cloud.scale.lerp(Vector3.ONE, minf(1.0, delta * 8.0))
-		if _fading > 0.0:
-			_fading -= delta
-			_material.albedo_color.a = CLOUD_COLOR.a * clampf(_fading / FADE_TIME, 0.0, 1.0)
-			if _fading <= 0.0:
-				queue_free()
+
+	## Сгусток упал: пятно на земле, светлая кайма по границе и клубы.
+	func land() -> void:
+		if _landed:
 			return
-		_life -= delta
-		_tick -= delta
-		if _tick <= 0.0:
-			_tick = TICK
-			_blind_enemies()
-		if _life <= 0.0:
-			_fading = FADE_TIME
-			SoundFx.fade_out(_sound, FADE_TIME)
-			_sound = null
-
-	## Облако ещё действует (или летит сгусток) — от него стоит уйти.
-	func is_active() -> bool:
-		return _fading <= 0.0 and caster != null and is_instance_valid(caster)
-
-	func _land() -> void:
 		_landed = true
 		_glob.queue_free()
 		_cloud = Node3D.new()
-		add_child(_cloud)
-		_cloud.global_position = point
 		_cloud.scale = Vector3.ONE * 0.2
-		# Пятно на земле и светлая кайма, чтобы было видно границу.
+		add_child(_cloud)
 		var stain := MeshInstance3D.new()
 		var disk := CylinderMesh.new()
 		disk.top_radius = radius
@@ -712,13 +732,9 @@ class InkCloudArea extends Node3D:
 		stain.material_override = _material
 		stain.position = Vector3(0, 0.03, 0)
 		_cloud.add_child(stain)
-		var edge := MeshInstance3D.new()
-		var ring := PlaneMesh.new()
-		ring.size = Vector2(radius * 2.15, radius * 2.15)
-		edge.mesh = ring
-		edge.material_override = CombatFx.glow_material(Color(0.45, 0.3, 0.9), 0.6, "ring")
-		edge.position = Vector3(0, 0.05, 0)
-		_cloud.add_child(edge)
+		var edge := CombatFx.part(_cloud, CombatFx.plane(), CombatFx.glow_material(Color(0.45, 0.3, 0.9), 0.6, "ring"),
+			Vector3(0, 0.05, 0))
+		edge.scale = Vector3.ONE * radius * 2.15
 		for i in PUFFS:
 			var angle := randf() * TAU
 			var dist := sqrt(randf()) * radius * 0.8
@@ -731,34 +747,27 @@ class InkCloudArea extends Node3D:
 			_cloud.add_child(puff)
 			_puffs.append(puff)
 			_puff_seeds.append(seed)
-		CombatFx.impact(get_parent() as Node3D, point + Vector3(0, 0.4, 0), Inkwell.SPIT_COLOR, 0.35)
-		SoundFx.play_at(self, point, SOUND_CLOUD_LAND)
 		_sound = SoundFx.play_loop(_cloud, SOUND_CLOUD_LOOP)
 
-	func _blind_enemies() -> void:
-		if caster == null or not is_instance_valid(caster):
-			return
-		for node in get_tree().get_nodes_in_group("units"):
-			var unit := node as Unit
-			if unit == null or unit.is_dead or not caster.is_enemy_of(unit) or unit.kind == Unit.Kind.BUILDING:
-				continue
-			if unit.flat_distance_to(point) > radius + unit.collision_radius * 0.5:
-				continue
-			var blind := Modifier.new(&"ink_blind", caster, LINGER) \
-				.named("Чернила: промах %d%%, скорость −%d%%" % [roundi(miss * 100.0), roundi(slow * 100.0)]) \
-				.as_debuff(Color(0.3, 0.24, 0.62)) \
-				.with_bonus(Unit.Stat.MISS_CHANCE, miss) \
-				.with_percent(Unit.Stat.MOVE_SPEED, -slow)
-			blind.icon = Inkwell.ICON_INK_CLOUD
-			blind.apply_to(unit)
-			if not _listening.has(unit):
-				_listening[unit] = true
-				unit.attack_missed.connect(_on_blinded_miss.bind(unit))
+	func _on_stop(fade_time: float) -> void:
+		var tween := create_tween()
+		tween.tween_property(_material, "albedo_color:a", 0.0, fade_time)
+		if _cloud != null:
+			for child in _cloud.get_children():
+				if child is GeometryInstance3D and child.material_override is ShaderMaterial:
+					CombatFx.fade(child, fade_time, 0.0)
+		SoundFx.fade_out(_sound, fade_time)
+		_sound = null
 
-	## Промах ослеплённого врага — глухой «пф» у него.
-	func _on_blinded_miss(_target: Unit, unit: Unit) -> void:
-		if is_instance_valid(unit) and Modifier.find_on(unit, &"ink_blind") != null:
-			SoundFx.play(unit, SOUND_CLOUD_MISS)
+
+static func ink_cloud_fx(area: AreaEffect) -> Fx:
+	var cloud := area as InkCloudArea
+	var fx := InkCloudFx.new()
+	fx.name = "InkCloudFx"
+	fx.radius = cloud.radius
+	fx.from = cloud.from
+	fx.source = cloud.get_caster()
+	return fx.place(cloud.get_parent(), cloud.global_position)
 
 
 # =====================================================================================
