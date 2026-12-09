@@ -1,8 +1,11 @@
 class_name InkwellModel
-extends RefCounted
+extends HeroModel
 ## Внешний вид Inkwell: модель из примитивов (мантия с пятнами, глаза, чернильница с пером,
 ## 8 щупалец-цепочек) и её анимация. Только картинка: игровая логика щупалец (сколько их,
 ## какие заняты) живёт в Inkwell и лишь сообщает сюда, что показать (update_tentacles).
+##
+## Клипов и скелета нет — всё движение считается здесь же (animate), поэтому от HeroModel
+## нужен только порядок вызовов.
 ##
 ## Вперёд — это -Z. Мантия (голова-тело) висит над кольцом из 8 щупалец; каждое
 ## щупальце — цепочка из 4 шарниров, смотрит наружу и изгибается к земле.
@@ -24,8 +27,6 @@ const WRAP_SCALE := 0.75
 
 static var _material_cache := {}
 
-var hero: Inkwell = null
-var _body: Node3D = null
 var _mantle: Node3D = null
 var _face: Node3D = null
 var _siphon: Node3D = null
@@ -47,7 +48,7 @@ var _cast_tween: Tween = null
 
 
 func _init(p_hero: Inkwell) -> void:
-	hero = p_hero
+	super(p_hero)
 
 
 ## Поза «обвил союзника»: тело выше и меньше, щупальца поджаты, на союзнике — кольца.
@@ -117,7 +118,7 @@ func get_siphon_position() -> Vector3:
 	return hero.global_position + Vector3(0.0, 1.0, 0.0)
 
 
-## Собирает модель (вызывает Inkwell._build_visual).
+## Собирает модель (Inkwell._build_visual потом расставляет щупальца).
 func build() -> Node3D:
 	var root := Node3D.new()
 	_body = Node3D.new()
@@ -254,7 +255,7 @@ func _build_tentacle(index: int) -> void:
 # --- Анимация -----------------------------------------------------------------------
 
 ## Плевок: мантия сжимается, набирая чернила, и резко подаётся вперёд.
-func play_spit() -> void:
+func play_attack(_target: Unit) -> void:
 	if _mantle == null:
 		return
 	var windup := hero.get_attack_point_time()
@@ -269,7 +270,7 @@ func play_spit() -> void:
 
 
 ## Колдует: щупальца взлетают веером и опускаются.
-func play_cast() -> void:
+func play_cast(_ability: Ability) -> void:
 	if _mantle == null:
 		return
 	var set_cast := func(value: float) -> void: _cast = value
@@ -281,7 +282,7 @@ func play_cast() -> void:
 	_cast_tween.tween_method(set_cast, 1.0, 0.0, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
-## Поза и движения каждый кадр (зовёт Inkwell._process).
+## Поза и движения каждый кадр.
 func animate(delta: float) -> void:
 	if _body == null or hero.is_dead:
 		return

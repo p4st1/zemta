@@ -1,5 +1,5 @@
 class_name AuthorityModel
-extends RefCounted
+extends HeroModel
 ## Внешний вид Authority: модель из Blender (tools/blender/authority.py) со скелетом и клипами,
 ## поверх неё — цепь между наручниками (звенья из кода: её длина меняется вместе с позой рук).
 ## Клипы, моргание, шаги. Только картинка: что происходит в игре, решает Authority.
@@ -8,41 +8,31 @@ const CHAIN_LINKS := 9
 ## Модель (tools/blender/authority.py): скелет и клипы idle, walk, attack, cast, pull,
 ## sit, hide, death; сокеты cuff.L/R, head_socket, mug_socket; shape key Blink.
 const AUTHORITY_MODEL := preload("res://assets/heroes/authority/authority.glb")
-const ANIMATION_BLEND := 0.15
 ## Кадр удара в клипе attack (12 из 30 в секунду) — совпадает с концом игрового замаха.
 const ATTACK_CONTACT_TIME := 12.0 / 30.0
-## При какой скорости бега клип walk идёт с обычной скоростью.
-const WALK_REFERENCE_SPEED := 3.0
 const LOOPED_CLIPS: Array[StringName] = [&"idle", &"walk", &"pull", &"sit"]
 ## Касание земли в клипе walk (сек): левая и правая нога в самой нижней точке.
 const STEP_TIMES: Array[float] = [0.02, 0.42]
-## Шаги — тихо и «из-под ног» (SoundFx.play_near).
-const STEP_VOLUME_DB := -4.0
 
 static var _material_cache := {}
 
-var hero: Authority = null
 ## Тянет цепь (ульта): клип pull. Ставит Authority.Humiliate.
 var pulling := false
 
-var _body: Node3D = null
-var _animation: AnimationPlayer = null
-var _mesh: MeshInstance3D = null
-var _blink_index := -1
-var _blink_time := 0.0
-var _blink_tween: Tween = null
 ## Точки на наручниках, между которыми висит цепь.
 var _cuff_left: Node3D = null
 var _cuff_right: Node3D = null
 ## Сокет в правой руке — туда ставится кружка чифира.
 var _mug_holder: Node3D = null
 var _chain: Array[Node3D] = []
-## Позиция клипа walk в прошлом кадре (-1 — клип не играл): для шагов.
-var _walk_position := -1.0
 
 
 func _init(p_hero: Authority) -> void:
-	hero = p_hero
+	super(p_hero)
+	blend_time = 0.15
+	move_clip = &"walk"
+	move_reference_speed = 3.0
+	blink_hold = 0.03
 
 
 ## Середина между наручниками — откуда летит цепь ульты.
@@ -52,42 +42,18 @@ func get_chain_anchor() -> Vector3:
 	return hero.global_position + Vector3(0, 1.2, 0)
 
 
-## Собирает модель (вызывает Authority._build_visual).
 func build() -> Node3D:
 	var root := Node3D.new()
-	_body = AUTHORITY_MODEL.instantiate() as Node3D
-	_body.name = "Body"
-	root.add_child(_body)
-
-	_animation = _body.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip in LOOPED_CLIPS:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	_mesh = _body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+	root.add_child(_load_body(AUTHORITY_MODEL, "Body", LOOPED_CLIPS))
+	var mesh := _body.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	# Импорт Godot может пропустить цвет вершин у первого материала GLB (пятна на майке).
-	var mesh := _mesh.mesh
-	for surface in mesh.get_surface_count():
-		var surface_material := mesh.surface_get_material(surface) as BaseMaterial3D
-		if surface_material != null:
-			surface_material.vertex_color_use_as_albedo = (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
-	_blink_index = _mesh.find_blend_shape_by_name(&"Blink")
-	_blink_time = randf_range(2.5, 5.0)
-
-	var skeleton := _body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	_cuff_left = _socket(skeleton, &"cuff.L")
-	_cuff_right = _socket(skeleton, &"cuff.R")
-	_mug_holder = _socket(skeleton, &"mug_socket")
+	use_vertex_colors(mesh)
+	_setup_blink(mesh)
+	_cuff_left = _socket(&"cuff.L")
+	_cuff_right = _socket(&"cuff.R")
+	_mug_holder = _socket(&"mug_socket")
 	_build_chain()
-	_animation.play(&"idle")
-	_animation.animation_finished.connect(_on_animation_finished)
 	return root
-
-
-func _socket(skeleton: Skeleton3D, bone: StringName) -> BoneAttachment3D:
-	var socket := BoneAttachment3D.new()
-	socket.name = String(bone).replace(".", "_")
-	socket.bone_name = bone
-	skeleton.add_child(socket)
-	return socket
 
 
 func get_mug_holder() -> Node3D:
@@ -111,10 +77,10 @@ func _build_chain() -> void:
 # --- Анимация -----------------------------------------------------------------------
 
 ## Удар двумя руками сразу (цепь!): кадр удара совпадает с концом игрового замаха.
-func play_attack() -> void:
+func play_attack(_target: Unit) -> void:
 	if _animation == null or hero.is_dead:
 		return
-	_play_visual(&"attack", ATTACK_CONTACT_TIME / maxf(hero.get_attack_point_time(), 0.001), true)
+	_play_strike(&"attack", ATTACK_CONTACT_TIME)
 
 
 ## Жест рукой — только для загадки и шконки.
@@ -123,7 +89,7 @@ func play_cast(ability: Ability) -> void:
 		_play_visual(&"cast", 1.0, true)
 
 
-## Клипы, моргание, цепь и шаги каждый кадр (зовёт Authority._process).
+## Клипы, моргание, цепь и шаги каждый кадр.
 func animate(delta: float) -> void:
 	if _animation == null or hero.is_dead:
 		return
@@ -139,78 +105,13 @@ func animate(delta: float) -> void:
 		_play_locomotion()
 	_update_blink(delta)
 	_update_chain()
-	_update_steps()
+	_update_steps([[STEP_TIMES[0], Authority.SOUND_STEP], [STEP_TIMES[1], Authority.SOUND_STEP]])
 
 
-## Шаги: звук, когда клип walk проходит касание земли ногой.
-func _update_steps() -> void:
-	if _animation.current_animation != &"walk":
-		_walk_position = -1.0
-		return
-	var now := _animation.current_animation_position
-	var before := _walk_position
-	_walk_position = now
-	if before < 0.0:
-		return
-	for time in STEP_TIMES:
-		# Клип зациклен: после конца позиция начинается заново.
-		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
-		if crossed:
-			SoundFx.play_near(hero, Authority.SOUND_STEP, STEP_VOLUME_DB)
-
-
-func _play_locomotion() -> void:
-	# Шаги — по реальной скорости: упёрся в крипа — не шагает на месте.
-	if hero.is_walking():
-		_play_visual(&"walk")
-		_animation.speed_scale = maxf(hero.visual_speed, 1.0) / WALK_REFERENCE_SPEED
-	else:
-		_play_visual(&"idle")
-
-
-func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -> void:
-	if _animation.current_animation == clip:
-		if not restart:
-			return
-		_animation.stop(true)
-	_animation.speed_scale = 1.0
-	_animation.play(clip, ANIMATION_BLEND, speed)
-
-
-func _update_blink(delta: float) -> void:
-	if _blink_index < 0:
-		return
-	_blink_time -= delta
-	if _blink_time <= 0.0:
-		_blink_time = randf_range(2.5, 5.0)
-		_blink_tween = hero.create_tween()
-		var value := NodePath("blend_shapes/Blink")
-		_blink_tween.tween_property(_mesh, value, 1.0, 0.055)
-		_blink_tween.tween_interval(0.03)
-		_blink_tween.tween_property(_mesh, value, 0.0, 0.075)
-
-
-## Смерть: клип death (после него модель прячется).
+## Смерть: цепь ульты уже оборвана — руки больше не тянут.
 func on_death() -> void:
 	pulling = false
-	if _animation != null:
-		hero._visual.show()
-		_play_visual(&"death")
-
-
-func _on_animation_finished(clip: StringName) -> void:
-	if clip == &"death" and hero.is_dead:
-		hero._visual.hide()
-
-
-## Возрождение: глаза открыты, снова idle.
-func on_respawned() -> void:
-	if _blink_tween != null:
-		_blink_tween.kill()
-	if _blink_index >= 0:
-		_mesh.set_blend_shape_value(_blink_index, 0.0)
-	_animation.stop()
-	_play_visual(&"idle")
+	super()
 
 
 ## Цепь провисает между наручниками; соседние звенья повёрнуты на 90°.

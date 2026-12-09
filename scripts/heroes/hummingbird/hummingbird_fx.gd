@@ -40,7 +40,7 @@ class FlowerFx extends Fx:
 		_model.rotation.y = randf() * TAU
 		add_child(_model)
 		var mesh := _model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-		HummingbirdModel.use_vertex_colors(mesh)
+		HeroModel.use_vertex_colors(mesh)
 		for surface in mesh.mesh.get_surface_count():
 			var material := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
 			if material != null and material.resource_name == "Petals":

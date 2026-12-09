@@ -81,7 +81,7 @@ func _init() -> void:
 	is_ranged = false
 	base_move_speed = 3.15
 
-	model = HummingbirdModel.new(self)
+	model = use_model(HummingbirdModel.new(self)) as HummingbirdModel
 	add_ability(FlowerBed.new())
 	dash = add_ability(SwiftDash.new()) as SwiftDash
 	add_ability(NectarRush.new())
@@ -90,12 +90,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
 	attack_started.connect(func(_target: Unit) -> void: SoundFx.play(self, SOUND_WHOOSH))
 	attack_landed.connect(_on_attack_landed_sound)
-	ability_cast.connect(func(ability: Ability) -> void: model.play_cast(ability))
-	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
-	model.start()
 
 
 func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
@@ -106,7 +102,7 @@ func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
 
 
 func _process(delta: float) -> void:
-	model.animate(delta)
+	super(delta)
 	_update_hum(delta)
 
 
@@ -138,7 +134,6 @@ func _on_death(killer: Unit) -> void:
 	SoundFx.fade_out(_hum, 0.05)
 	_hum = null
 	SoundFx.play_at(self, global_position, SOUND_DEATH)
-	model.on_death()
 
 
 # --- Приказы во время рывка -------------------------------------------------------
@@ -653,10 +648,6 @@ class AuraModifier extends Modifier:
 # Внешний вид — HummingbirdModel (hummingbird_model.gd), эффекты — HummingbirdFx
 # (hummingbird_fx.gd)
 # =====================================================================================
-
-func _build_visual() -> Node3D:
-	return model.build()
-
 
 ## Точка кончика клюва в мире (для эффектов удара).
 func get_beak_tip() -> Vector3:

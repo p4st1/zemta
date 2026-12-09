@@ -83,7 +83,7 @@ func _init() -> void:
 	base_move_speed = 3.0
 	is_ranged = false
 
-	model = AuthorityModel.new(self)
+	model = use_model(AuthorityModel.new(self)) as AuthorityModel
 	riddle = add_ability(Riddle.new()) as Riddle
 	add_ability(UnderTheBunk.new())
 	add_ability(Chifir.new())
@@ -92,11 +92,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
 	attack_started.connect(func(_target: Unit) -> void: SoundFx.play(self, SOUND_SWING))
 	attack_landed.connect(_on_attack_landed_sound)
-	ability_cast.connect(func(ability: Ability) -> void: model.play_cast(ability))
-	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
 
 
 func _physics_process(delta: float) -> void:
@@ -105,10 +102,6 @@ func _physics_process(delta: float) -> void:
 	# всё равно решается вовремя (иначе стулья и их скрип висели бы до возрождения).
 	if is_dead and riddle != null:
 		riddle._on_tick(delta)
-
-
-func _process(delta: float) -> void:
-	model.animate(delta)
 
 
 func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
@@ -578,7 +571,7 @@ class Humiliate extends Ability:
 		SoundFx.play(victim, SOUND_HUMILIATED)
 		CombatFx.impact(victim.get_parent() as Node3D, victim.global_position + Vector3(0, 1.2, 0),
 			Color(0.95, 0.2, 0.15), 0.45)
-		(owner as Authority).model.play_attack()
+		(owner as Authority).model.play_attack(victim)
 		owner.order_attack(victim)
 
 	## Цепь оборвалась: цель убежала, умерла или Authority погиб до удара.
@@ -645,10 +638,6 @@ class HumiliateModifier extends Modifier:
 # Внешний вид — AuthorityModel (authority_model.gd), эффекты — AuthorityFx (authority_fx.gd)
 # =====================================================================================
 
-func _build_visual() -> Node3D:
-	return model.build()
-
-
 ## Середина между наручниками — откуда летит цепь ульты.
 func get_chain_anchor() -> Vector3:
 	return model.get_chain_anchor()
@@ -665,4 +654,3 @@ func _on_death(killer: Unit) -> void:
 	# Способности мёртвого не тикают — цепь обрываем сразу.
 	if humiliate != null:
 		humiliate.break_chain()
-	model.on_death()

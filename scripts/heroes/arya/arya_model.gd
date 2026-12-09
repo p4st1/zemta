@@ -1,5 +1,5 @@
 class_name AryaModel
-extends RefCounted
+extends HeroModel
 ## Внешний вид Арьи: модель arya.glb со скелетом и клипами idle, run, attack_throw, cast,
 ## death; кинжал в руке (HandDagger) прячется, пока летит брошенный. Сверху — маска метки
 ## ульты (сокет mask_socket), кольцо у ног и цвет плаща, пока у неё чужие способности,
@@ -8,45 +8,30 @@ extends RefCounted
 
 const ARYA_MODEL := preload("res://assets/heroes/arya/arya.glb")
 const ROCK_MODEL_PATH := "res://assets/heroes/rock_star/rock.glb"
-const ANIMATION_BLEND := 0.16
 const RELEASE_TIME := 11.0 / 30.0
 const DAGGER_RETURN_TIME := 0.88
-const RUN_REFERENCE_SPEED := 2.95
 ## Касание земли в клипе run (сек): правая и левая нога в самой нижней точке.
 const STEP_TIMES: Array[float] = [0.01, 0.31]
-## Шаги — тихо и «из-под ног» (SoundFx.play_near).
-const STEP_VOLUME_DB := -4.0
 
-var hero: Arya = null
-
-var _body: Node3D = null
 var _rock: Node3D = null
 var _cloak: MeshInstance3D = null
 var _mask: Node3D = null
 var _face_ring: MeshInstance3D = null
-var _animation: AnimationPlayer = null
 var _hand_dagger: Node3D = null
 var _cloak_base_color: Color = Arya.CLOAK_COLOR
 var _throw_released := false
-## Позиция клипа run в прошлом кадре (-1 — клип не играл): для шагов.
-var _run_position := -1.0
 
 
 func _init(p_hero: Arya) -> void:
-	hero = p_hero
+	super(p_hero)
+	blend_time = 0.16
+	move_clip = &"run"
+	move_reference_speed = 2.95
 
 
-## Собирает модель (вызывает Arya._build_visual).
 func build() -> Node3D:
 	var root := Node3D.new()
-	_body = ARYA_MODEL.instantiate() as Node3D
-	_body.name = "Body"
-	root.add_child(_body)
-
-	_animation = _body.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip: StringName in [&"idle", &"run"]:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	_animation.animation_finished.connect(_on_animation_finished)
+	root.add_child(_load_body(ARYA_MODEL, "Body", [&"idle", &"run"]))
 
 	_cloak = _body.find_child("Cloak", true, false) as MeshInstance3D
 	var cloth := _cloak.mesh.surface_get_material(0).duplicate() as StandardMaterial3D
@@ -60,11 +45,7 @@ func build() -> Node3D:
 
 	# Маска над головой — пока действует метка ульты.
 	_mask = Node3D.new()
-	var skeleton := _body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var socket := BoneAttachment3D.new()
-	socket.name = "MaskHolder"
-	socket.bone_name = "mask_socket"
-	skeleton.add_child(socket)
+	var socket := _socket(&"mask_socket", "MaskHolder")
 	var face := mesh(sphere(0.16), Arya.MASK_COLOR, Vector3.ZERO, true)
 	face.scale = Vector3(0.8, 1.0, 0.35)
 	_mask.add_child(face)
@@ -93,12 +74,7 @@ func _build_hideout_rock() -> Node3D:
 			var rock := scene.instantiate() as Node3D
 			rock.position.y = 0.36
 			rock.scale = Vector3(0.90, 0.72, 0.90)
-			var instance := rock.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-			var rock_mesh := instance.mesh as ArrayMesh
-			# Импорт Godot может пропустить цвет вершин у первого материала GLB.
-			for surface in rock_mesh.get_surface_count():
-				var material := rock_mesh.surface_get_material(surface) as StandardMaterial3D
-				material.vertex_color_use_as_albedo = (rock_mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
+			use_vertex_colors(rock.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D)
 			return rock
 
 	var fallback := Node3D.new()
@@ -106,10 +82,6 @@ func _build_hideout_rock() -> Node3D:
 	stone.scale = Vector3(1.0, 0.65, 1.0)
 	fallback.add_child(stone)
 	return fallback
-
-
-func start() -> void:
-	_play_visual(&"idle")
 
 
 ## Для чужого «Под камнем»: прячется под камень.
@@ -160,12 +132,12 @@ static func guess_hero_color(victim: Hero) -> Color:
 
 # --- Анимация -----------------------------------------------------------------------
 
-func play_attack() -> void:
+func play_attack(_target: Unit) -> void:
 	if _animation == null or hero.is_dead:
 		return
 	_throw_released = false
 	_hand_dagger.show()
-	_play_visual(&"attack_throw", RELEASE_TIME / maxf(hero.get_attack_point_time(), 0.001), true)
+	_play_strike(&"attack_throw", RELEASE_TIME)
 
 
 ## Кинжал вылетел (Arya._release_attack): снаряд и кинжал в руке меняются местами
@@ -183,7 +155,7 @@ func play_cast(ability: Ability) -> void:
 		_play_visual(&"cast", 1.0, true)
 
 
-## Клипы, маска, кольцо и шаги каждый кадр (зовёт Arya._process).
+## Клипы, маска, кольцо и шаги каждый кадр.
 func animate(delta: float) -> void:
 	if _animation == null or hero.is_dead:
 		return
@@ -199,67 +171,29 @@ func animate(delta: float) -> void:
 		_:
 			_play_locomotion()
 
-	_update_steps()
+	_update_steps([[STEP_TIMES[0], Arya.SOUND_STEP], [STEP_TIMES[1], Arya.SOUND_STEP]])
 	if _mask.visible:
 		_mask.rotation.y += delta * 2.0
 	if _face_ring.visible:
 		_face_ring.rotation.y += delta * 1.5
 
 
-## Смерть: Hero прячет модель сразу — показываем, пока играет падение.
+## Смерть: маска метки пропадает.
 func on_death() -> void:
 	if _animation != null:
-		hero._visual.show()
 		show_mask(false)
-		_play_visual(&"death")
+	super()
 
 
 func on_respawned() -> void:
 	_throw_released = false
 	_hand_dagger.show()
-	_animation.stop()
-	_play_visual(&"idle")
+	super()
 
 
-func _on_animation_finished(clip: StringName) -> void:
-	if clip == &"death" and hero.is_dead:
-		hero._visual.hide()
-	elif clip == &"attack_throw":
+func _on_clip_finished(clip: StringName) -> void:
+	if clip == &"attack_throw":
 		_hand_dagger.show()
-
-
-## Шаги: звук, когда клип run проходит касание земли ногой.
-func _update_steps() -> void:
-	if _animation.current_animation != &"run":
-		_run_position = -1.0
-		return
-	var now := _animation.current_animation_position
-	var before := _run_position
-	_run_position = now
-	if before < 0.0:
-		return
-	for time in STEP_TIMES:
-		# Клип зациклен: после конца позиция начинается заново.
-		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
-		if crossed:
-			SoundFx.play_near(hero, Arya.SOUND_STEP, STEP_VOLUME_DB)
-
-
-func _play_locomotion() -> void:
-	if hero.is_walking():
-		_play_visual(&"run")
-		_animation.speed_scale = maxf(hero.visual_speed, 1.0) / RUN_REFERENCE_SPEED
-	else:
-		_play_visual(&"idle")
-
-
-func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -> void:
-	if _animation.current_animation == clip:
-		if not restart:
-			return
-		_animation.stop(true)
-	_animation.speed_scale = 1.0
-	_animation.play(clip, ANIMATION_BLEND, speed)
 
 
 # --- Волкодав (Q) -------------------------------------------------------------------

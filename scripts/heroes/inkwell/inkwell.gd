@@ -111,7 +111,7 @@ func _init() -> void:
 	projectile_color = SPIT_COLOR
 	base_move_speed = 2.9
 
-	model = InkwellModel.new(self)
+	model = use_model(InkwellModel.new(self)) as InkwellModel
 	grab = add_ability(TentacleGrab.new()) as TentacleGrab
 	add_ability(InkCloud.new())
 	add_ability(CutTentacle.new())
@@ -120,11 +120,9 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_spit())
 	attack_landed.connect(func(target: Unit, _damage: float) -> void:
 		if is_instance_valid(target):
 			SoundFx.play_at(self, target.global_position, SOUND_SPLAT))
-	ability_cast.connect(func(_ability: Ability) -> void: model.play_cast())
 	respawned.connect(_on_respawned_tentacles)
 
 
@@ -132,10 +130,6 @@ func _ready() -> void:
 func _release_attack(target: Unit) -> void:
 	SoundFx.play(self, SOUND_SPIT)
 	super(target)
-
-
-func _process(delta: float) -> void:
-	model.animate(delta)
 
 
 func _physics_process(delta: float) -> void:

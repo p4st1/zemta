@@ -73,7 +73,7 @@ func _init() -> void:
 	base_move_speed = 3.05
 	is_ranged = false
 
-	model = RockStarModel.new(self)
+	model = use_model(RockStarModel.new(self)) as RockStarModel
 	hideout = add_ability(RockHideout.new()) as RockHideout
 	add_ability(SpareBrain.new())
 	add_ability(HeavyPokes.new())
@@ -82,10 +82,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
 	attack_landed.connect(_on_attack_landed_sound)
-	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
-	model.start()
 
 
 func _physics_process(delta: float) -> void:
@@ -93,10 +90,6 @@ func _physics_process(delta: float) -> void:
 	# Оглушение (или смерть) останавливает катание.
 	if roll.is_rolling and not can_act():
 		roll.stop_roll()
-
-
-func _process(delta: float) -> void:
-	model.animate(delta)
 
 
 ## Куда «садится» запасной мозг (см. BrainModifier).
@@ -158,7 +151,6 @@ func _on_death(killer: Unit) -> void:
 		roll.stop_roll()
 	super(killer)
 	SoundFx.play_at(self, global_position, SOUND_DEATH)
-	model.on_death()
 
 
 # =====================================================================================
@@ -477,10 +469,6 @@ class RockRoll extends Ability:
 # =====================================================================================
 # Внешний вид — RockStarModel (rock_star_model.gd), эффекты — RockStarFx (rock_star_fx.gd)
 # =====================================================================================
-
-func _build_visual() -> Node3D:
-	return model.build()
-
 
 ## Под камнем (Q): зовёт HideModifier.
 func set_hidden(hidden: bool) -> void:

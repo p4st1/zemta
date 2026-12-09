@@ -54,7 +54,7 @@ func _init() -> void:
 	base_move_speed = 3.1
 	is_ranged = false
 
-	model = TylerModel.new(self)
+	model = use_model(TylerModel.new(self)) as TylerModel
 	add_ability(Brepsi.new())
 	nitro = add_ability(Nitroglycerin.new()) as Nitroglycerin
 	soap = add_ability(Soap.new()) as Soap
@@ -63,16 +63,8 @@ func _init() -> void:
 	detonate = add_ability(Detonate.new()) as Detonate
 
 
-func _ready() -> void:
-	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
-	ability_cast.connect(func(_ability: Ability) -> void: model.play_cast())
-	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
-	model.start()
-
-
 func _process(delta: float) -> void:
-	model.animate(delta)
+	super(delta)
 	model.set_soap_visible(soap.has_soap)
 
 
@@ -346,16 +338,3 @@ class FightClubCall extends Ability:
 		var target := unit as Hero
 		if target != null and not FightClub.is_dueling(target):
 			FightClub.start(owner, target)
-
-
-# =====================================================================================
-# Внешний вид — TylerModel (tyler_model.gd), эффекты — TylerFx (tyler_fx.gd)
-# =====================================================================================
-
-func _build_visual() -> Node3D:
-	return model.build()
-
-
-func _on_death(killer: Unit) -> void:
-	super(killer)
-	model.on_death()

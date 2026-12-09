@@ -113,6 +113,9 @@ var respawn_time_left := 0.0
 
 var _gold_accumulator := 0.0
 var _visual: Node3D = null
+## Модель и анимация (HeroModel): наследник отдаёт её в _init через use_model().
+## Без модели — заглушка.
+var _model: HeroModel = null
 
 
 func _init() -> void:
@@ -138,6 +141,23 @@ func _ready() -> void:
 	if _visual != null:
 		_visual.name = "Visual"
 		add_child(_visual)
+	if _model != null:
+		attack_started.connect(_model.play_attack)
+		ability_cast.connect(_model.play_cast)
+		respawned.connect(func(_hero: Hero) -> void: _model.on_respawned())
+		_model.start()
+
+
+## Наследник: model = use_model(XModel.new(self)) as XModel — дальше Hero сам строит
+## модель, анимирует её каждый кадр и сообщает об ударах, способностях, смерти, возрождении.
+func use_model(p_model: HeroModel) -> HeroModel:
+	_model = p_model
+	return p_model
+
+
+func _process(delta: float) -> void:
+	if _model != null:
+		_model.animate(delta)
 
 
 
@@ -668,6 +688,8 @@ func _on_death(killer: Unit) -> void:
 	respawn_time_left = get_respawn_time()
 	if _visual != null:
 		_visual.visible = false
+	if _model != null:
+		_model.on_death()
 
 
 func _tick_respawn(delta: float) -> void:
@@ -694,8 +716,10 @@ func get_respawn_point() -> Vector3:
 
 # --- Внешний вид ---------------------------------------------------------------------------
 
-## Наследники возвращают свою модель. Здесь — простая заглушка цвета команды.
+## Модель героя (model.build()). Без модели — простая заглушка цвета команды.
 func _build_visual() -> Node3D:
+	if _model != null:
+		return _model.build()
 	var color := Color(1.0, 0.7, 0.2) if team == Team.DAWN else Color(0.65, 0.35, 1.0)
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

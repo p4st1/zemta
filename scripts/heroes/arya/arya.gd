@@ -88,20 +88,12 @@ func _init() -> void:
 	projectile_color = DAGGER_COLOR
 	base_move_speed = 2.95
 
-	model = AryaModel.new(self)
+	model = use_model(AryaModel.new(self)) as AryaModel
 	add_ability(SummonWolfhound.new())
 	add_ability(WaterDance.new())
 	needle = add_ability(Needle.new()) as Needle
 	faces = add_ability(ThousandFaces.new()) as ThousandFaces
 	_own_abilities.resize(STOLEN_SLOTS)
-
-
-func _ready() -> void:
-	super()
-	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
-	ability_cast.connect(func(ability: Ability) -> void: model.play_cast(ability))
-	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
-	model.start()
 
 
 func _physics_process(delta: float) -> void:
@@ -116,10 +108,6 @@ func _physics_process(delta: float) -> void:
 		_stolen_time_left -= delta
 		if _stolen_time_left <= 0.0:
 			restore_abilities()
-
-
-func _process(delta: float) -> void:
-	model.animate(delta)
 
 
 # --- Пассивные бонусы ------------------------------------------------------------
@@ -546,10 +534,6 @@ class ThousandFaces extends Ability:
 # Внешний вид — AryaModel (arya_model.gd), эффекты — AryaFx (arya_fx.gd)
 # =====================================================================================
 
-func _build_visual() -> Node3D:
-	return model.build()
-
-
 ## Для чужого «Под камнем»: прячется под камень.
 func set_hidden(hidden: bool) -> void:
 	model.set_hidden(hidden)
@@ -560,4 +544,3 @@ func _on_death(killer: Unit) -> void:
 	SoundFx.play_at(self, global_position, SOUND_DEATH)
 	if faces != null:
 		faces.stop_mark_loop()
-	model.on_death()
