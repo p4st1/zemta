@@ -11,6 +11,10 @@ extends RefCounted
 ##   Modifier.new(&"stone_skin", caster, 5.0).with_bonus(Unit.Stat.ARMOR, 8).apply_to(target)
 ## Или готовыми фабриками:
 ##   Modifier.stun(caster, 1.5).apply_to(target)
+##
+## Картинка эффекта — через with_fx: она появляется, когда эффект наложен, и гаснет,
+## когда снят (по времени, развеиванием, смертью):
+##   Modifier.new(&"shame", caster, 6.0).with_fx(MyHero.shame_fx).apply_to(target)
 
 enum Stacking {
 	REFRESH,     # повторное наложение от того же источника обновляет длительность
@@ -49,6 +53,10 @@ var damage_per_tick := 0.0
 var damage_type: Unit.DamageType = Unit.DamageType.MAGICAL
 var heal_per_tick := 0.0
 var mana_per_tick := 0.0
+
+## Картинка эффекта, пока он висит (см. with_fx).
+var fx: Fx = null
+var _fx_factory: Callable = Callable()
 
 var _tick_timer := 0.0
 var _expired := false
@@ -111,6 +119,13 @@ func with_periodic_mana(amount: float, interval := 1.0) -> Modifier:
 	return self
 
 
+## Картинка на время действия: factory(unit: Unit) -> Fx вызывается при наложении
+## (обычно строит Fx.attach(unit) или берёт StatusFx), при снятии эффект гаснет через stop().
+func with_fx(factory: Callable) -> Modifier:
+	_fx_factory = factory
+	return self
+
+
 func independent() -> Modifier:
 	stacking = Stacking.INDEPENDENT
 	return self
@@ -120,7 +135,7 @@ func independent() -> Modifier:
 
 static func stun(p_source: Unit, p_duration: float) -> Modifier:
 	return Modifier.new(&"stun", p_source, p_duration).named("Оглушение") \
-		.as_debuff(Color(1.0, 0.85, 0.2)).with_state(Unit.State.STUNNED)
+		.as_debuff(Color(1.0, 0.85, 0.2)).with_state(Unit.State.STUNNED).with_fx(StatusFx.stun)
 
 
 static func silence(p_source: Unit, p_duration: float) -> Modifier:
@@ -216,10 +231,15 @@ func has_state(state: int) -> bool:
 func on_applied(unit: Unit) -> void:
 	target = unit
 	_tick_timer = 0.0
+	if _fx_factory.is_valid() and fx == null:
+		fx = _fx_factory.call(unit)
 
 
 func on_removed(_unit: Unit) -> void:
 	_expired = true
+	if fx != null and is_instance_valid(fx):
+		fx.stop()
+	fx = null
 
 
 func tick(delta: float) -> void:

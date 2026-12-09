@@ -566,20 +566,18 @@ static func _add_steam(parent: Node3D, at: Vector3, size: float) -> void:
 
 
 ## Аура унижения: тёмно-красное кольцо у ног и звенья, кружащие вокруг цели.
-static func _make_shame_aura() -> Node3D:
-	var aura := Node3D.new()
-	aura.name = "ShameAura"
-	var ring := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(1.9, 1.9)
-	ring.mesh = plane
-	ring.material_override = CombatFx.glow_material(Color(0.9, 0.12, 0.1), 2.2, "ring")
-	ring.position.y = 0.06
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	aura.add_child(ring)
+## Висит, пока висит унижение (HumiliateModifier.with_fx).
+static func shame_fx(unit: Unit) -> Fx:
+	var fx := Fx.attach(unit)
+	if fx == null:
+		return null
+	fx.name = "ShameAura"
+	var ring := CombatFx.part(fx, CombatFx.plane(), CombatFx.glow_material(Color(0.9, 0.12, 0.1), 2.2, "ring"),
+		Vector3(0, 0.06, 0))
+	ring.scale = Vector3.ONE * 1.9
 	var orbit := Node3D.new()
 	orbit.position.y = 1.1
-	aura.add_child(orbit)
+	fx.add_child(orbit)
 	for i in 8:
 		var link := _chain_link()
 		var angle := TAU * i / 8.0
@@ -590,7 +588,7 @@ static func _make_shame_aura() -> Node3D:
 		orbit.add_child(link)
 	var spin := orbit.create_tween().set_loops()
 	spin.tween_property(orbit, "rotation:y", TAU, 2.5).from(0.0)
-	return aura
+	return fx
 
 
 ## Спрятать/показать модель юнита (узел "Visual" есть у героев и крипов).
@@ -937,7 +935,6 @@ class HumiliateModifier extends Modifier:
 	var transfer := 0.0
 	## Общий список всех, кто уже «помог» (на все копии унижения одной ульты).
 	var helpers := {}
-	var _aura: Node3D = null
 
 	func _init(p_source: Unit, p_duration: float, p_damage: float, p_transfer: float, p_helpers: Dictionary) -> void:
 		super(&"humiliated", p_source, p_duration)
@@ -947,6 +944,7 @@ class HumiliateModifier extends Modifier:
 		icon = ICON_HUMILIATE
 		named("Унижен: союзники не могут лечить")
 		as_debuff(Color(0.8, 0.15, 0.15))
+		with_fx(Authority.shame_fx)
 
 	func modify_incoming_heal(amount: float, healer: Unit, unit: Unit) -> float:
 		return 0.0 if unit.is_ally_helper(healer) else amount
@@ -963,17 +961,6 @@ class HumiliateModifier extends Modifier:
 		if ally.get_parent() is Node3D:
 			CombatFx.impact(ally.get_parent() as Node3D, ally.global_position + Vector3(0, 1.2, 0),
 				Color(0.95, 0.2, 0.15), 0.35)
-
-	func on_applied(unit: Unit) -> void:
-		super(unit)
-		_aura = Authority._make_shame_aura()
-		unit.add_child(_aura)
-
-	func on_removed(unit: Unit) -> void:
-		super(unit)
-		if is_instance_valid(_aura):
-			_aura.queue_free()
-		_aura = null
 
 
 ## Цепь от наручников Authority к врагу: вылетает (reach 0 → 1), потом

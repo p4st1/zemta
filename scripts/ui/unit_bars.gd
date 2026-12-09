@@ -184,6 +184,11 @@ func _get_bar_size(unit: Unit) -> Vector2:
 
 
 func _get_bar_height(unit: Unit) -> float:
+	return bar_height(unit)
+
+
+## На какой высоте над ногами юнита висят его полоски (над головой).
+static func bar_height(unit: Unit) -> float:
 	if unit is Hero:
 		return HERO_BAR_HEIGHT
 	if unit is Core:

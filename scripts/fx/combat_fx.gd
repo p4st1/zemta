@@ -147,7 +147,7 @@ static func cast_burst(hero: Unit, color: Color) -> void:
 
 
 ## Материал для своих светящихся частей (ядро снаряда, шлейф). Общий для одинаковых настроек.
-## mask: dot, ring, streak, ribbon, beam (см. mask_texture); billboard — всегда к камере.
+## mask: dot, ring, streak, ribbon, beam, star (см. mask_texture); billboard — всегда к камере.
 static func glow_material(color: Color, energy: float, mask := "", billboard := false) -> ShaderMaterial:
 	var key := "%s|%.2f|%s|%s" % [color.to_html(), energy, mask, billboard]
 	if _materials.has(key):
@@ -274,9 +274,13 @@ static func free_after(node: Node, seconds: float) -> void:
 # --- Кэш ресурсов -------------------------------------------------------------------
 
 ## Маски: dot — мягкая точка, ring — кольцо, streak — мягкая чёрточка,
-## ribbon — полоса с мягкими краями (поперёк U), beam — столб, гаснущий кверху.
+## ribbon — полоса с мягкими краями (поперёк U), beam — столб, гаснущий кверху,
+## star — четырёхлучевая звёздочка.
 static func mask_texture(kind: String) -> Texture2D:
 	if _textures.has(kind):
+		return _textures[kind]
+	if kind == "star":
+		_textures[kind] = _star_texture()
 		return _textures[kind]
 	var gradient := Gradient.new()
 	var texture := GradientTexture2D.new()
@@ -320,6 +324,22 @@ static func mask_texture(kind: String) -> Texture2D:
 	texture.gradient = gradient
 	_textures[kind] = texture
 	return texture
+
+
+## Четырёхлучевая звёздочка (астроида) с мягким краем и ярким центром.
+static func _star_texture() -> Texture2D:
+	const SIZE := 64
+	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
+	for y in SIZE:
+		for x in SIZE:
+			var u := absf((x + 0.5) / SIZE * 2.0 - 1.0)
+			var v := absf((y + 0.5) / SIZE * 2.0 - 1.0)
+			# Внутри астроиды |u|^(2/3) + |v|^(2/3) < 1; чем ближе к центру, тем ярче.
+			var shape := pow(u, 0.6667) + pow(v, 0.6667)
+			var alpha := clampf((1.0 - shape) * 3.0, 0.0, 1.0)
+			alpha = maxf(alpha, clampf(1.0 - Vector2(u, v).length() * 2.2, 0.0, 1.0))
+			image.set_pixel(x, y, Color(1, 1, 1, alpha))
+	return ImageTexture.create_from_image(image)
 
 
 static func quad(size: float) -> QuadMesh:
