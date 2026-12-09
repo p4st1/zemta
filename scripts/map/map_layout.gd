@@ -309,6 +309,7 @@ static func _high_ground_amount(p: Vector3) -> float:
 	var reach := HIGH_GROUND_RADIUS + RAMP_LENGTH + 4.0
 	var cliff := 0.0
 	var near := false
+	var to_base := INF
 	for team in [Unit.Team.DAWN, Unit.Team.DUSK]:
 		var core := get_core_position(team)
 		var fountain := get_fountain_position(team)
@@ -316,25 +317,32 @@ static func _high_ground_amount(p: Vector3) -> float:
 		var to_fountain := point.distance_to(Vector2(fountain.x, fountain.z))
 		if to_core < reach:
 			near = true
+		to_base = minf(to_base, to_core)
 		cliff = maxf(cliff, _edge(HIGH_GROUND_RADIUS - to_core, CLIFF_WIDTH))
 		cliff = maxf(cliff, _edge(FOUNTAIN_CLEAR_RADIUS - to_fountain, CLIFF_WIDTH))
 	if not near:
 		return cliff
-	# Пандус: по своей оси линейно вниз, по бокам — такой же обрыв.
-	var result := cliff
+	# Пандусы спускаются не вдоль своей оси, а по расстоянию от трона: от кромки плато
+	# (там, где пандус начинается) до земли за RAMP_LENGTH. Так у всех пандусов на одном
+	# расстоянии от трона одна высота. У Т3 с плато веером сходят три пандуса (линия и две
+	# лесные тропы) и перекрываются: если бы каждый опускался вдоль своей оси, на стыке
+	# у них была бы разная высота, и поперёк линии стояла бы невидимая стенка.
+	var descent := clampf(1.0 - (to_base - (HIGH_GROUND_RADIUS - RAMP_INSET)) / RAMP_LENGTH, 0.0, 1.0)
+	if descent <= 0.0:
+		return cliff
+	# Насколько точка на пандусе (1 — на нём, по бокам — такой же обрыв, как у плато).
+	var cover := 0.0
 	for ramp: Array in _get_ramps():
 		var start: Vector2 = ramp[0]
 		var direction: Vector2 = ramp[1]
+		# Лесная тропа сходит с плато наискось, поэтому вдоль оси её пандус длиннее
+		# RAMP_LENGTH, но не вдвое. Дальше ось уже ничего не значит (и не задевает чужую базу).
 		var along := (point - start).dot(direction)
-		if along < -3.0 or along > RAMP_LENGTH + 3.0:
+		if along < -3.0 or along > RAMP_LENGTH * 2.0:
 			continue
 		var side := absf((point - start).cross(direction))
-		var mask := clampf(1.0 - (side - float(ramp[2])) / CLIFF_WIDTH, 0.0, 1.0)
-		if mask <= 0.0:
-			continue
-		var slope := clampf(1.0 - along / RAMP_LENGTH, 0.0, 1.0)
-		result = lerpf(result, slope, mask)
-	return result
+		cover = maxf(cover, clampf(1.0 - (side - float(ramp[2])) / CLIFF_WIDTH, 0.0, 1.0))
+	return lerpf(cliff, descent, cover)
 
 
 ## 0..1: насколько точка опущена в русло (1 — дно).
