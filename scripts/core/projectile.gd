@@ -104,7 +104,10 @@ func _arrive() -> void:
 		var attacker: Unit = source if source != null and is_instance_valid(source) else null
 		if damage > 0.0:
 			target.take_damage(damage, attacker, damage_type)
-		if on_hit.is_valid():
+		# Обработчик — лямбда стрелявшего; тот мог уже исчезнуть (крип умер и удалён),
+		# а is_valid() у лямбды этого не видит.
+		var owner_id := on_hit.get_object_id()
+		if on_hit.is_valid() and (owner_id == 0 or is_instance_id_valid(owner_id)):
 			on_hit.call(target, self)
 	if style == &"arrow":
 		CombatFx.impact(get_parent() as Node3D, global_position, Color(1.0, 0.85, 0.6), size * 0.6)

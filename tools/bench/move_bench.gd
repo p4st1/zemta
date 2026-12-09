@@ -66,6 +66,25 @@ const FIGHTS := [
 		[0.5, -21.0, 4.0, &"creep", 1]], 7.0],
 ]
 
+## Приказы герою (Actor без ИИ): [название, старт [x, z], цель [x, z] или &"trees",
+## стоящие крипы, повторять приказ (как при зажатой ПКМ), порог — когда герой
+## окончательно встал (запас в секундах сверх пути по прямой), сколько кадров можно
+## скользить боком, как далеко от точки клика можно встать (м)].
+## &"trees" — точка в 2 м за кромкой леса сбоку от линии (туда не пройти).
+const ORDERS := [
+	["click into trees", [0.0, -10.0], &"trees", [], false, [1.0, 8, 2.5]],
+	["click onto standing creep", [0.0, -6.0], [0.0, -12.0], [[0.0, -12.0]], false, [1.0, 3, 1.2]],
+	["click behind creep wall", [0.0, -4.0], [0.0, -12.0],
+		[[-2.2, -8.0], [-1.1, -8.0], [0.0, -8.0], [1.1, -8.0], [2.2, -8.0]], false, [2.0, 3, 0.3]],
+	["hold RMB behind creep wall", [0.0, -4.0], [0.0, -12.0],
+		[[-2.2, -8.0], [-1.1, -8.0], [0.0, -8.0], [1.1, -8.0], [2.2, -8.0]], true, [2.0, 3, 0.3]],
+	["hold RMB into trees", [0.0, -10.0], &"trees", [], true, [1.0, 8, 2.5]],
+]
+## Сколько гоняем сценарий приказа (с).
+const ORDER_TIME := 8.0
+## Повтор приказа при зажатой ПКМ (как PlayerController.HOLD_MOVE_INTERVAL).
+const HOLD_INTERVAL := 0.12
+
 var _failed := 0
 
 
@@ -81,6 +100,8 @@ func _initialize() -> void:
 	for scenario: Array in SCENARIOS:
 		for repeat in REPEATS:
 			await _run(world, scenario, repeat)
+	for order: Array in ORDERS:
+		await _run_order(world, order)
 	for fight: Array in FIGHTS:
 		for repeat in REPEATS:
 			await _run_fight(world, fight, repeat)
@@ -215,5 +236,67 @@ func _run_fight(world: Node3D, fight: Array, repeat: int) -> void:
 			node.queue_free()
 		else:
 			node.free()
+	await physics_frame
+	await physics_frame
+
+
+func _run_order(world: Node3D, scenario: Array) -> void:
+	var spawned: Array[Node] = []
+	var hero := Actor.new()
+	hero.kind = Unit.Kind.HERO
+	hero.team = Unit.Team.DAWN
+	hero.base_move_speed = 3.0
+	hero.collision_radius = 0.5
+	hero.auto_attack = false
+	world.add_child(hero)
+	spawned.append(hero)
+	var start := Terrain.on_ground(Vector3(LANE_X + scenario[1][0], 0.0, scenario[1][1]))
+	hero.global_position = start
+	for p: Array in scenario[3]:
+		var at := Terrain.on_ground(Vector3(LANE_X + p[0], 0.0, p[1]))
+		spawned.append(_make(world, &"creep", at, at))
+	var goal: Vector3
+	if scenario[2] is StringName:
+		# Вбок от линии до кромки леса и ещё 2 м вглубь.
+		var x := 0.0
+		while WalkGrid.cell_walkable(Vector3(LANE_X + x, 0.0, scenario[1][1])):
+			x += 0.25
+		goal = Vector3(LANE_X + x + 2.0, 0.0, scenario[1][1])
+	else:
+		goal = Vector3(LANE_X + scenario[2][0], 0.0, scenario[2][1])
+	await physics_frame
+	hero.order_move(goal)
+	var frames := 0
+	var last_moved := 0
+	var slide := 0
+	var hold := 0.0
+	var previous := hero.global_position
+	while frames < ORDER_TIME * 60.0:
+		await physics_frame
+		frames += 1
+		if scenario[4]:
+			hold += 1.0 / 60.0
+			if hold >= HOLD_INTERVAL:
+				hold = 0.0
+				hero.order_move(goal)
+		var moved := Vector2(hero.global_position.x - previous.x, hero.global_position.z - previous.z).length()
+		previous = hero.global_position
+		if moved > 0.01:
+			last_moved = frames
+		var velocity := Vector3(hero.actual_velocity.x, 0.0, hero.actual_velocity.z)
+		var facing := Vector3(-sin(hero.rotation.y), 0.0, -cos(hero.rotation.y))
+		if velocity.length() > 0.8 and facing.angle_to(velocity.normalized()) > SLIDE_ANGLE:
+			slide += 1
+	var settled := last_moved / 60.0
+	var limits: Array = scenario[5]
+	var left := MapLayout.flat_distance(hero.global_position, goal)
+	var straight := MapLayout.flat_distance(start, goal) / hero.get_move_speed()
+	var ok: bool = settled <= straight + limits[0] and slide <= limits[1] and left <= limits[2]
+	if not ok:
+		_failed += 1
+	print(("  " if ok else "! ") + "%-28s    | settled at %.1f s (straight %.1f s), slide=%d, %.1f m from click" % [
+		scenario[0], settled, straight, slide, left])
+	for node in spawned:
+		node.queue_free()
 	await physics_frame
 	await physics_frame

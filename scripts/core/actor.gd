@@ -147,7 +147,7 @@ func order_move(point: Vector3) -> void:
 	_cancel_windup()
 	attack_target = null
 	order_target = null
-	order_point = _flat(point)
+	order_point = _reachable(point)
 	_set_order(Order.MOVE)
 
 
@@ -175,9 +175,17 @@ func order_attack_move(point: Vector3) -> void:
 	_cancel_windup()
 	attack_target = null
 	order_target = null
-	order_point = _flat(point)
+	order_point = _reachable(point)
 	_acquire_timer = 0.0
 	_set_order(Order.ATTACK_MOVE)
+
+
+## Точка приказа на проходимой земле: кликнули в лес или в камень — идём к ближайшей
+## точке, куда можно встать (и там считаем, что дошли), а не трёмся о кромку.
+func _reachable(point: Vector3) -> Vector3:
+	if is_inside_tree() and _has_navigation():
+		point = _on_navmesh(point)
+	return _flat(point)
 
 
 func order_hold() -> void:
@@ -195,7 +203,6 @@ func order_stop() -> void:
 
 
 func _set_order(new_order: Order) -> void:
-	_detour.clear()
 	if new_order == Order.IDLE:
 		_idle_anchor = global_position
 	if order != new_order:
@@ -514,8 +521,15 @@ func _target_score(unit: Unit) -> float:
 
 # --- Движение ----------------------------------------------------------------------
 
-## Шаг движения к точке. Возвращает true, когда дошли.
+## Шаг движения к точке. Возвращает true, когда дошли — или ближе не подойти: точку
+## заняли (идём вплотную) или упёрлись рядом с ней, а обхода нет.
 func _move_to(point: Vector3) -> bool:
+	if flat_distance_to(point) <= GIVE_UP_DISTANCE * 2.0:
+		# На точке стоит чужое тело (кликнули в крипа) — идём вплотную к его ближнему боку.
+		var occupant := _point_occupant(point)
+		if occupant != null:
+			var side := _flat(global_position - occupant.global_position).normalized()
+			point = occupant.global_position + side * (collision_radius + occupant.collision_radius + 0.05)
 	if flat_distance_to(point) <= ARRIVE_DISTANCE:
 		return true
 	if not can_move():
@@ -529,6 +543,8 @@ func _move_to(point: Vector3) -> bool:
 	var wanted := direction.normalized()
 	direction = _steer(wanted, point)
 	_check_blocked(direction, wanted, point)
+	if _no_way_closer and flat_distance_to(point) <= GIVE_UP_DISTANCE:
+		return true
 	if direction == Vector3.ZERO:
 		# Пути нет — стоим лицом к цели.
 		_face_towards(global_position + wanted)
@@ -603,12 +619,28 @@ const DETOUR_INTERVAL := 0.5
 const BLOCKED_DELAY := 0.3
 ## Точка обхода пройдена, если до неё ближе этого (м).
 const DETOUR_REACHED := 0.35
+## Ближе этого к цели (м) можно остановиться, если упёрлись и обхода нет.
+const GIVE_UP_DISTANCE := 2.0
 
 var _detour := PackedVector3Array()
 var _detour_goal := Vector3.INF
 var _detour_left := 0.0
 var _detour_cooldown := 0.0
 var _blocked_time := 0.0
+## Упёрлись, а обхода нет (цель заняли): рядом с целью — считаем, что дошли.
+var _no_way_closer := false
+
+
+## Стоящий на point чужой юнит (кроме цели атаки), из-за которого туда не встать.
+func _point_occupant(point: Vector3) -> Actor:
+	if not blocks_movement():
+		return null
+	for other in UnitCollision.nearby(self, point, collision_radius + MAX_COLLISION_RADIUS):
+		if other == attack_target or other == order_target or _obstacle_velocity(other) != Vector3.ZERO:
+			continue
+		if _flat(other.global_position - point).length() < collision_radius + other.collision_radius:
+			return other
+	return null
 
 
 ## Упёрлись ли (обход вперёд не нашёлся или шли, а почти не сдвинулись) — тогда ищем
@@ -619,6 +651,7 @@ func _check_blocked(direction: Vector3, wanted: Vector3, point: Vector3) -> void
 		_blocked_time += _delta
 	else:
 		_blocked_time = 0.0
+		_no_way_closer = false
 	if not _detour.is_empty() or _detour_cooldown > 0.0 or not blocks_movement() or not _has_navigation():
 		return
 	if direction == Vector3.ZERO or direction.dot(wanted) < 0.0 or _blocked_time > BLOCKED_DELAY:
@@ -627,6 +660,7 @@ func _check_blocked(direction: Vector3, wanted: Vector3, point: Vector3) -> void
 		_detour = UnitDetour.find(self, _detour_target(point))
 		_detour_goal = point
 		_detour_left = DETOUR_TIME
+		_no_way_closer = _detour.is_empty()
 
 
 ## Куда вести обход: к цели, если она в окне поиска, иначе — к точке пути на краю окна.
