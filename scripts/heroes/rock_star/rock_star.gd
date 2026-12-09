@@ -13,6 +13,9 @@ extends Hero
 ## или левой при попадании, падение при смерти; Q — нырок и выход из-под камня,
 ## W — бульканье мозга у цели, E — каменный акцент поверх удара; R — запрыгивание,
 ## прокат по кругу, отскоки и удары поверх проката, торможение.
+##
+## Файлы героя: rock_star.gd — характеристики и способности (логика); rock_star_model.gd —
+## модель и анимация (RockStarModel); rock_star_fx.gd — эффекты способностей (RockStarFx).
 
 const SKIN_COLOR := Color(0.86, 0.33, 0.2)
 const SKIN_DARK := Color(0.7, 0.22, 0.14)
@@ -29,8 +32,8 @@ const ICON_ROCK_HIDEOUT := preload("res://assets/heroes/rock_star/rock_hideout.p
 const ICON_SPARE_BRAIN := preload("res://assets/heroes/rock_star/spare_brain.png")
 const ICON_ROCK_ROLL := preload("res://assets/heroes/rock_star/rock_roll.png")
 
-var _star: Node3D = null
-var _rock: Node3D = null
+## Модель и анимация (rock_star_model.gd).
+var model: RockStarModel = null
 
 const SOUND_STEP_LEFT := preload("res://assets/heroes/rock_star/sounds/walk_step_left.wav")
 const SOUND_STEP_RIGHT := preload("res://assets/heroes/rock_star/sounds/walk_step_right.wav")
@@ -48,11 +51,6 @@ const SOUND_ROLL_HIT := preload("res://assets/heroes/rock_star/sounds/r_rock_and
 const SOUND_ROLL_STOP := preload("res://assets/heroes/rock_star/sounds/r_rock_and_roll_stop.wav")
 ## За сколько стихает прокат, когда катание кончилось.
 const ROLL_LOOP_FADE := 0.12
-## Касание земли в клипе walk (сек): левая и правая нога в самой нижней точке.
-const STEP_TIME_LEFT := 0.20
-const STEP_TIME_RIGHT := 0.55
-## Шаги — тихо и «из-под ног» (SoundFx.play_near).
-const STEP_VOLUME_DB := -4.0
 
 
 func _init() -> void:
@@ -75,6 +73,7 @@ func _init() -> void:
 	base_move_speed = 3.05
 	is_ranged = false
 
+	model = RockStarModel.new(self)
 	hideout = add_ability(RockHideout.new()) as RockHideout
 	add_ability(SpareBrain.new())
 	add_ability(HeavyPokes.new())
@@ -83,11 +82,10 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(_on_attack_started_anim)
+	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
 	attack_landed.connect(_on_attack_landed_sound)
-	respawned.connect(_on_respawned_anim)
-	_animation.animation_finished.connect(_on_visual_animation_finished)
-	_play_visual(&"idle")
+	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
+	model.start()
 
 
 func _physics_process(delta: float) -> void:
@@ -98,12 +96,13 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
-	_animate(delta)
+	model.animate(delta)
 
 
 ## Куда «садится» запасной мозг (см. BrainModifier).
 func get_brain_holder() -> Node3D:
-	return _brain_holder if _brain_holder != null else self
+	var holder := model.get_brain_holder()
+	return holder if holder != null else self
 
 
 func is_rolling() -> bool:
@@ -159,10 +158,7 @@ func _on_death(killer: Unit) -> void:
 		roll.stop_roll()
 	super(killer)
 	SoundFx.play_at(self, global_position, SOUND_DEATH)
-	if _animation != null:
-		_visual.show()
-		_star.show()
-		_play_visual(&"death")
+	model.on_death()
 
 
 # =====================================================================================
@@ -286,7 +282,7 @@ class BrainModifier extends Modifier:
 
 	func on_applied(unit: Unit) -> void:
 		super(unit)
-		_brain = RockStar.make_brain()
+		_brain = RockStarFx.brain()
 		# У морской звезды мозг едет вместе с ней (в т.ч. на камне).
 		var holder: Node3D = unit.get_brain_holder() if unit.has_method("get_brain_holder") else unit
 		if holder is BoneAttachment3D:
@@ -298,46 +294,6 @@ class BrainModifier extends Modifier:
 		if _brain != null and is_instance_valid(_brain):
 			_brain.queue_free()
 		_brain = null
-
-
-## Розовый мозг, парящий над головой.
-static func make_brain() -> Node3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.98, 0.62, 0.72)
-	material.emission_enabled = true
-	material.emission = Color(0.98, 0.5, 0.65)
-	material.emission_energy_multiplier = 0.4
-	material.roughness = 0.6
-	var brain := Node3D.new()
-	brain.name = "Brain"
-	brain.position.y = 2.3
-	# Два полушария и несколько «извилин».
-	for side in [-1.0, 1.0]:
-		var half := MeshInstance3D.new()
-		var mesh := SphereMesh.new()
-		mesh.radius = 0.17
-		mesh.height = 0.3
-		half.mesh = mesh
-		half.material_override = material
-		half.position = Vector3(side * 0.1, 0.0, 0.0)
-		half.scale = Vector3(0.9, 0.85, 1.25)
-		brain.add_child(half)
-		for i in 3:
-			var fold := MeshInstance3D.new()
-			var fold_mesh := SphereMesh.new()
-			fold_mesh.radius = 0.07
-			fold_mesh.height = 0.14
-			fold.mesh = fold_mesh
-			fold.material_override = material
-			fold.position = Vector3(side * 0.13, 0.11, -0.12 + i * 0.12)
-			brain.add_child(fold)
-	brain.ready.connect(func() -> void:
-		var rest_y := brain.position.y
-		var tween := brain.create_tween().set_loops()
-		tween.tween_property(brain, "position:y", rest_y + 0.15, 0.6).set_trans(Tween.TRANS_SINE)
-		tween.tween_property(brain, "position:y", rest_y, 0.6).set_trans(Tween.TRANS_SINE)
-	)
-	return brain
 
 
 # =====================================================================================
@@ -519,134 +475,25 @@ class RockRoll extends Ability:
 
 
 # =====================================================================================
-# Внешний вид
+# Внешний вид — RockStarModel (rock_star_model.gd), эффекты — RockStarFx (rock_star_fx.gd)
 # =====================================================================================
 
-const STAR_MODEL := preload("res://assets/heroes/rock_star/rock_star.glb")
-const ROCK_MODEL := preload("res://assets/heroes/rock_star/rock.glb")
-const ANIMATION_BLEND := 0.16
-const STRIKE_TIME := 0.4
-const WALK_REFERENCE_SPEED := 3.05
-
-var _animation: AnimationPlayer = null
-var _star_mesh: MeshInstance3D = null
-var _brain_holder: BoneAttachment3D = null
-var _blink_index := -1
-var _blink_time := 0.0
-var _blink_tween: Tween = null
-var _height_tween: Tween = null
-var _squash_tween: Tween = null
-var _pop_tween: Tween = null
-var _hidden := false
-var _punch_right := true
-## Каким кулаком идёт текущий удар (для звука попадания).
-var _strike_right := true
-## Позиция клипа walk в прошлом кадре: ловим, когда она проходит момент шага.
-var _walk_position := -1.0
+func _build_visual() -> Node3D:
+	return model.build()
 
 
+## Под камнем (Q): зовёт HideModifier.
 func set_hidden(hidden: bool) -> void:
-	if _star == null or _hidden == hidden:
-		return
-	_hidden = hidden
-	_rock.visible = hidden or is_rolling()
-	if hidden:
-		_rock.position = Vector3(0.0, 0.45, 0.0)
-		_pop_rock(Vector3.ONE * 1.15)
-		if not is_dead:
-			_play_visual(&"hide")
-	else:
-		_star.show()
-		if not is_dead:
-			_play_locomotion()
+	model.set_hidden(hidden)
 
 
 func set_rolling(rolling: bool) -> void:
-	if _star == null:
-		return
-	if _height_tween != null:
-		_height_tween.kill()
-	_height_tween = create_tween()
-	_height_tween.tween_property(_star, "position:y", ROCK_RADIUS * 1.75 if rolling else 0.0, 0.25) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if _hidden:
-		return
-	_rock.visible = rolling
-	_rock.position = Vector3(0.0, ROCK_RADIUS, 0.0)
-	if rolling:
-		_pop_rock(Vector3.ONE)
-		_play_visual(&"roll")
-	elif not is_dead:
-		_play_locomotion()
+	model.set_rolling(rolling)
 
 
 ## Короткое «сплющивание» при отскоке.
 func bounce_punch() -> void:
-	if _star == null:
-		return
-	if _squash_tween != null:
-		_squash_tween.kill()
-	_squash_tween = create_tween()
-	_squash_tween.tween_property(_star, "scale", Vector3(1.25, 0.8, 1.25), 0.08)
-	_squash_tween.tween_property(_star, "scale", Vector3.ONE, 0.2) \
-		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-
-
-func _pop_rock(target_scale: Vector3) -> void:
-	if _pop_tween != null:
-		_pop_tween.kill()
-	_rock.scale = target_scale * 0.3
-	_pop_tween = create_tween()
-	_pop_tween.tween_property(_rock, "scale", target_scale, 0.25) \
-		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-# --- Анимация -----------------------------------------------------------------------
-
-func _animate(delta: float) -> void:
-	if _animation == null or is_dead or _hidden:
-		return
-	if is_rolling():
-		_rock.rotate_x(-get_move_speed() / ROCK_RADIUS * delta)
-	var clip := _animation.current_animation
-	if clip != &"attack_right" and clip != &"attack_left":
-		_play_locomotion()
-	_update_steps()
-
-	_blink_time -= delta
-	if _blink_time <= 0.0:
-		_blink_time = randf_range(2.5, 5.0)
-		_blink_tween = create_tween()
-		var value := NodePath("blend_shapes/Blink")
-		_blink_tween.tween_property(_star_mesh, value, 1.0, 0.055)
-		_blink_tween.tween_interval(0.028)
-		_blink_tween.tween_property(_star_mesh, value, 0.0, 0.075)
-
-
-func _play_locomotion() -> void:
-	if is_rolling():
-		_play_visual(&"roll")
-	elif is_walking():
-		_play_visual(&"walk")
-		_animation.speed_scale = maxf(visual_speed, 1.0) / WALK_REFERENCE_SPEED
-	else:
-		_play_visual(&"idle")
-
-
-func _play_visual(clip: StringName, speed: float = 1.0) -> void:
-	if _animation.current_animation != clip:
-		_animation.speed_scale = 1.0
-		_animation.play(clip, ANIMATION_BLEND, speed)
-
-
-## Кадр контакта должен совпадать с концом игрового замаха.
-func _on_attack_started_anim(_target: Unit) -> void:
-	_strike_right = _punch_right
-	_punch_right = not _punch_right
-	if _animation == null or is_rolling() or _hidden or is_dead:
-		return
-	var clip := &"attack_right" if _strike_right else &"attack_left"
-	_play_visual(clip, STRIKE_TIME / maxf(get_attack_point_time(), 0.001))
+	model.bounce_punch()
 
 
 ## На камне бьём не кулаком, а с налёта — свой звук столкновения.
@@ -654,88 +501,4 @@ func _on_attack_landed_sound(_target: Unit, _damage: float) -> void:
 	if is_rolling():
 		SoundFx.play(self, SOUND_ROLL_HIT)
 	else:
-		SoundFx.play(self, SOUND_HIT_RIGHT if _strike_right else SOUND_HIT_LEFT)
-
-
-## Шаги: звук, когда клип walk проходит момент касания земли левой или правой ногой.
-func _update_steps() -> void:
-	if _animation.current_animation != &"walk":
-		_walk_position = -1.0
-		return
-	var now := _animation.current_animation_position
-	var before := _walk_position
-	_walk_position = now
-	if before < 0.0:
-		return
-	for step: Array in [[STEP_TIME_LEFT, SOUND_STEP_LEFT], [STEP_TIME_RIGHT, SOUND_STEP_RIGHT]]:
-		var time: float = step[0]
-		# Клип зациклен: после конца позиция начинается заново.
-		var crossed := (before < time and now >= time) if now >= before else (before < time or now >= time)
-		if crossed:
-			SoundFx.play_near(self, step[1], STEP_VOLUME_DB)
-
-
-func _on_visual_animation_finished(clip: StringName) -> void:
-	if clip == &"death":
-		if is_dead:
-			_visual.hide()
-	elif clip == &"hide" and _hidden:
-		_star.hide()
-
-
-func _on_respawned_anim(_hero: Hero) -> void:
-	_hidden = false
-	_rock.hide()
-	_star.show()
-	if _height_tween != null:
-		_height_tween.kill()
-	if _squash_tween != null:
-		_squash_tween.kill()
-	if _blink_tween != null:
-		_blink_tween.kill()
-	_star.position.y = 0.0
-	_star.scale = Vector3.ONE
-	_star_mesh.set_blend_shape_value(_blink_index, 0.0)
-	_blink_time = randf_range(2.5, 5.0)
-	_animation.stop()
-	_play_visual(&"idle")
-
-
-# --- Модель -------------------------------------------------------------------------
-
-func _build_visual() -> Node3D:
-	var root := Node3D.new()
-
-	_star = STAR_MODEL.instantiate() as Node3D
-	_star.name = "Star"
-	root.add_child(_star)
-	_animation = _star.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip: StringName in [&"idle", &"walk", &"roll"]:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	_star_mesh = _model_mesh(_star)
-	_blink_index = _star_mesh.find_blend_shape_by_name(&"Blink")
-	_star_mesh.set_blend_shape_value(_blink_index, 0.0)
-	_blink_time = randf_range(2.5, 5.0)
-
-	var skeleton := _star.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	_brain_holder = BoneAttachment3D.new()
-	_brain_holder.name = "BrainHolder"
-	_brain_holder.bone_name = "brain_socket"
-	skeleton.add_child(_brain_holder)
-
-	_rock = ROCK_MODEL.instantiate() as Node3D
-	_rock.name = "Rock"
-	_rock.hide()
-	root.add_child(_rock)
-	_model_mesh(_rock)
-	return root
-
-
-func _model_mesh(model: Node3D) -> MeshInstance3D:
-	var instance := model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	var mesh := instance.mesh as ArrayMesh
-	# В импорте glTF материал первой поверхности может игнорировать цвет вершин.
-	for surface in mesh.get_surface_count():
-		var material := mesh.surface_get_material(surface) as StandardMaterial3D
-		material.vertex_color_use_as_albedo = (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
-	return instance
+		SoundFx.play(self, SOUND_HIT_RIGHT if model.strike_right else SOUND_HIT_LEFT)

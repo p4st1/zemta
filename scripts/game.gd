@@ -232,12 +232,12 @@ func _on_navigation_baked() -> void:
 
 ## Герои, за которых можно играть (--hero=<ключ>).
 const HEROES := {
-	"arya": preload("res://scripts/heroes/arya.gd"),
-	"rock_star": preload("res://scripts/heroes/rock_star.gd"),
+	"arya": preload("res://scripts/heroes/arya/arya.gd"),
+	"rock_star": preload("res://scripts/heroes/rock_star/rock_star.gd"),
 	"authority": preload("res://scripts/heroes/authority/authority.gd"),
 	"inkwell": preload("res://scripts/heroes/inkwell/inkwell.gd"),
-	"hummingbird": preload("res://scripts/heroes/hummingbird.gd"),
-	"tyler": preload("res://scripts/heroes/tyler.gd"),
+	"hummingbird": preload("res://scripts/heroes/hummingbird/hummingbird.gd"),
+	"tyler": preload("res://scripts/heroes/tyler/tyler.gd"),
 }
 const DEFAULT_HERO := "arya"
 

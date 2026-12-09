@@ -15,8 +15,8 @@ extends Hero
 ## крыльев всё время, пока жива; свист замаха и удар клюва; Q — россыпь семян, раскрытие
 ## цветов, захват и бонус; W — свист рывка и лечение; смерть.
 ##
-## Модель — assets/heroes/hummingbird/hummingbird.glb (собирает tools/blender/hummingbird.py
-## по заданию tasks/gpt_model_hummingbird.md).
+## Файлы героя: hummingbird.gd — характеристики и способности (логика); hummingbird_model.gd —
+## модель и анимация (HummingbirdModel); hummingbird_fx.gd — эффекты способностей (HummingbirdFx).
 
 
 var dash: SwiftDash = null
@@ -58,6 +58,8 @@ const HUM_FLY_PITCH := 1.12
 
 ## Петля жужжания (заводится в _process: у «манекена» в меню её нет).
 var _hum: AudioStreamPlayer3D = null
+## Модель и анимация (hummingbird_model.gd).
+var model: HummingbirdModel = null
 
 
 func _init() -> void:
@@ -79,6 +81,7 @@ func _init() -> void:
 	is_ranged = false
 	base_move_speed = 3.15
 
+	model = HummingbirdModel.new(self)
 	add_ability(FlowerBed.new())
 	dash = add_ability(SwiftDash.new()) as SwiftDash
 	add_ability(NectarRush.new())
@@ -87,16 +90,12 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(_on_attack_started_anim)
+	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
 	attack_started.connect(func(_target: Unit) -> void: SoundFx.play(self, SOUND_WHOOSH))
 	attack_landed.connect(_on_attack_landed_sound)
-	ability_cast.connect(_on_ability_cast_anim)
-	respawned.connect(_on_respawned_anim)
-	_animation.animation_finished.connect(_on_visual_animation_finished)
-	_play_visual(&"idle")
-	# Сразу в позу idle: в меню герой стоит «манекеном» без обработки, и поза покоя
-	# модели (размах крыльев для рига) там выглядит странно.
-	_animation.seek(0.0, true)
+	ability_cast.connect(func(ability: Ability) -> void: model.play_cast(ability))
+	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
+	model.start()
 
 
 func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
@@ -107,7 +106,7 @@ func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
 
 
 func _process(delta: float) -> void:
-	_animate(delta)
+	model.animate(delta)
 	_update_hum(delta)
 
 
@@ -139,7 +138,7 @@ func _on_death(killer: Unit) -> void:
 	SoundFx.fade_out(_hum, 0.05)
 	_hum = null
 	SoundFx.play_at(self, global_position, SOUND_DEATH)
-	_play_death()
+	model.on_death()
 
 
 # --- Приказы во время рывка -------------------------------------------------------
@@ -284,7 +283,7 @@ class FlowerBed extends Ability:
 
 ## Цветок из «Цветника». Срабатывает один раз на первого героя, который на него наступил
 ## (крипы цветы не трогают, иначе на линии их сразу бы растоптали). Пока распускается
-## (ARM_TIME), не срабатывает: врагу под ногами можно успеть отойти. Картинка — FlowerFx.
+## (ARM_TIME), не срабатывает: врагу под ногами можно успеть отойти. Картинка — HummingbirdFx.FlowerFx.
 class Flower extends AreaEffect:
 	const TRIGGER_RADIUS := 0.55
 	const ARM_TIME := 0.4
@@ -300,7 +299,7 @@ class Flower extends AreaEffect:
 		affects = Affects.ALL
 		heroes_only = true
 		duration = 20.0
-		with_fx(Hummingbird.flower_fx)
+		with_fx(HummingbirdFx.flower)
 
 	func _on_start() -> void:
 		SoundFx.play(self, Hummingbird.SOUND_BLOOM)
@@ -326,104 +325,14 @@ class Flower extends AreaEffect:
 			buff \
 				.with_bonus(Unit.Stat.ATTACK_SPEED, attack_speed) \
 				.with_bonus(Unit.Stat.ARMOR, armor).apply_to(hero)
-		var color: Color = FlowerFx.PETAL_TINT.get(team, Color.WHITE) * Color(1.0, 0.6, 0.8)
+		var color: Color = HummingbirdFx.FlowerFx.PETAL_TINT.get(team, Color.WHITE) * Color(1.0, 0.6, 0.8)
 		CombatFx.impact(get_parent() as Node3D, global_position + Vector3.UP * 0.5, color, 0.35, get_caster())
-		if fx is FlowerFx:
-			(fx as FlowerFx).burst()
+		if fx is HummingbirdFx.FlowerFx:
+			(fx as HummingbirdFx.FlowerFx).burst()
 		end()
 
 	func _fx_fade_time(_expired: bool) -> float:
-		return FlowerFx.WILT_TIME
-
-
-## Картинка цветка: распускается, покачивается; при срабатывании разлетается,
-## по времени — вянет (уходит в землю).
-class FlowerFx extends Fx:
-	const MODEL := preload("res://assets/heroes/hummingbird/flower.glb")
-	const WILT_TIME := 0.35
-	const MODEL_SCALE := 2.0
-	## Светящееся кольцо под цветком — где он сработает (и что это не простой цветок карты).
-	const RING_COLOR := Color(1.0, 0.55, 0.8, 0.55)
-	## Лепестки по команде: у Зари белые с розовым, у Мглы — сиреневые.
-	const PETAL_TINT := {
-		Unit.Team.DAWN: Color(1.0, 1.0, 1.0),
-		Unit.Team.DUSK: Color(0.62, 0.55, 1.0),
-	}
-
-	var team: Unit.Team = Unit.Team.DAWN
-	var _model: Node3D = null
-	var _ring: MeshInstance3D = null
-	var _animation: AnimationPlayer = null
-	var _bursting := false
-
-	func _ready() -> void:
-		_model = MODEL.instantiate() as Node3D
-		_model.scale = Vector3.ONE * MODEL_SCALE
-		_model.rotation.y = randf() * TAU
-		add_child(_model)
-		var mesh := _model.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-		Hummingbird._use_vertex_colors(mesh)
-		for surface in mesh.mesh.get_surface_count():
-			var material := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
-			if material != null and material.resource_name == "Petals":
-				var petals := material.duplicate() as StandardMaterial3D
-				petals.albedo_color = PETAL_TINT.get(team, Color.WHITE)
-				mesh.set_surface_override_material(surface, petals)
-		_add_ring()
-		_animation = _model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-		_animation.get_animation(&"idle").loop_mode = Animation.LOOP_LINEAR
-		_animation.play(&"bloom")
-		_animation.queue(&"idle")
-
-	## Цветок сработал: кольцо пропадает, лепестки разлетаются (анимация burst).
-	func burst() -> void:
-		if is_stopping():
-			return
-		_bursting = true
-		if _ring != null:
-			_ring.queue_free()
-			_ring = null
-		_animation.play(&"burst")
-		stop(0.0, _animation.get_animation(&"burst").length)
-
-	## Время вышло: цветок уходит в землю.
-	func _on_stop(fade_time: float) -> void:
-		if _bursting:
-			return
-		var tween := create_tween().set_parallel(true)
-		tween.tween_property(_model, "scale", Vector3.ONE * 0.01, fade_time) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-		if _ring != null:
-			tween.tween_property(_ring, "scale", Vector3(0.01, 0.15, 0.01), fade_time)
-
-	func _add_ring() -> void:
-		var torus := TorusMesh.new()
-		torus.inner_radius = Flower.TRIGGER_RADIUS + 0.35
-		torus.outer_radius = Flower.TRIGGER_RADIUS + 0.45
-		torus.rings = 32
-		torus.ring_segments = 6
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = RING_COLOR * PETAL_TINT.get(team, Color.WHITE)
-		_ring = MeshInstance3D.new()
-		_ring.name = "Ring"
-		_ring.mesh = torus
-		_ring.material_override = material
-		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_ring.position.y = 0.03
-		add_child(_ring)
-		_ring.scale = Vector3(0.01, 0.15, 0.01)
-		create_tween().tween_property(_ring, "scale", Vector3(1.0, 0.15, 1.0), Flower.ARM_TIME) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-static func flower_fx(area: AreaEffect) -> Fx:
-	var fx := FlowerFx.new()
-	fx.name = "FlowerFx"
-	fx.team = area.team
-	fx.source = area.get_caster()
-	return fx.place(area.get_parent(), area.global_position)
+		return HummingbirdFx.FlowerFx.WILT_TIME
 
 
 class SwiftDash extends Ability:
@@ -495,7 +404,7 @@ class SwiftDash extends Ability:
 		_dash_time = 0.0
 		is_dashing = true
 		owner.heal(get_value("heal"), owner)
-		(owner as Hummingbird).play_dash_animation()
+		(owner as Hummingbird).model.play_dash()
 		SoundFx.play(owner, Hummingbird.SOUND_DASH)
 		SoundFx.play(owner, SOUND_W_HEAL)
 
@@ -597,98 +506,6 @@ class NectarModifier extends AuraModifier:
 		icon = ICON_NECTAR_RUSH
 		with_percent(Unit.Stat.MOVE_SPEED, move_percent)
 		with_bonus(Unit.Stat.ATTACK_SPEED, attack_speed)
-
-
-## Видимая часть эффекта: пульсирующее кольцо у ног и искорки, поднимающиеся вверх.
-## Золотое — «Нектарный прилив», красное — «Неистовство».
-class BuffAura extends Node3D:
-	const RING_RADIUS := 0.75
-	const FADE_TIME := 0.3
-	var color := Color(1.0, 0.78, 0.25)
-	var node_name := "BuffAura"
-	var _ring: MeshInstance3D = null
-	var _material: StandardMaterial3D = null
-	var _pollen: GPUParticles3D = null
-	var _time := 0.0
-
-	func _ready() -> void:
-		name = node_name
-		var torus := TorusMesh.new()
-		torus.inner_radius = RING_RADIUS - 0.07
-		torus.outer_radius = RING_RADIUS
-		torus.rings = 32
-		torus.ring_segments = 6
-		_material = StandardMaterial3D.new()
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_material.albedo_color = Color(color, 0.7)
-		_ring = MeshInstance3D.new()
-		_ring.mesh = torus
-		_ring.material_override = _material
-		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_ring.position.y = 0.05
-		add_child(_ring)
-		_ring.scale = Vector3(0.2, 0.15, 0.2)
-		create_tween().tween_property(_ring, "scale", Vector3(1.0, 0.15, 1.0), 0.25) \
-			.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		_pollen = _make_pollen()
-		add_child(_pollen)
-
-	func _process(delta: float) -> void:
-		_time += delta
-		if _ring != null:
-			var pulse := 1.0 + 0.06 * sin(_time * 7.0)
-			_ring.rotation.y += delta * 1.5
-			_ring.scale.x = pulse
-			_ring.scale.z = pulse
-
-	## Бафф закончился: кольцо гаснет, пыльца долетает, узел удаляется.
-	func fade() -> void:
-		if not is_inside_tree():
-			queue_free()
-			return
-		set_process(false)
-		_pollen.emitting = false
-		var tween := create_tween().set_parallel(true)
-		tween.tween_property(_material, "albedo_color:a", 0.0, FADE_TIME)
-		tween.tween_property(_ring, "scale", Vector3(1.4, 0.15, 1.4), FADE_TIME)
-		tween.chain().tween_interval(_pollen.lifetime)
-		tween.chain().tween_callback(queue_free)
-
-	func _make_pollen() -> GPUParticles3D:
-		var process := ParticleProcessMaterial.new()
-		process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
-		process.emission_ring_axis = Vector3.UP
-		process.emission_ring_radius = RING_RADIUS
-		process.emission_ring_inner_radius = RING_RADIUS * 0.6
-		process.emission_ring_height = 0.1
-		process.direction = Vector3.UP
-		process.spread = 12.0
-		process.initial_velocity_min = 0.9
-		process.initial_velocity_max = 1.5
-		process.gravity = Vector3.ZERO
-		process.scale_min = 0.6
-		process.scale_max = 1.2
-		var fade_out := Gradient.new()
-		fade_out.set_color(0, Color(1, 1, 1, 1))
-		fade_out.set_color(1, Color(1, 1, 1, 0))
-		var ramp := GradientTexture1D.new()
-		ramp.gradient = fade_out
-		process.color_ramp = ramp
-		var particles := GPUParticles3D.new()
-		particles.amount = 24
-		particles.lifetime = 0.9
-		particles.local_coords = false
-		particles.process_material = process
-		var quad := QuadMesh.new()
-		quad.size = Vector2(0.17, 0.17)
-		particles.draw_pass_1 = quad
-		particles.material_override = CombatFx.glow_material(color, 3.2, "dot", true)
-		particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		particles.visibility_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 4, 4))
-		particles.position.y = 0.1
-		particles.emitting = true
-		return particles
 
 
 class Frenzy extends Ability:
@@ -806,11 +623,11 @@ class FrenzyMark extends AuraModifier:
 		as_debuff(COLOR)
 
 
-## Эффект с видимой аурой (BuffAura): она появляется вместе с эффектом и гаснет с ним.
+## Эффект с видимой аурой (HummingbirdFx.BuffAura): она появляется вместе с эффектом и гаснет с ним.
 class AuraModifier extends Modifier:
 	var aura_color := Color.WHITE
 	var aura_name := "BuffAura"
-	var _aura: BuffAura = null
+	var _aura: HummingbirdFx.BuffAura = null
 
 	func _init(p_id: StringName, p_source: Unit, p_duration: float, p_color: Color, p_aura_name: String) -> void:
 		super(p_id, p_source, p_duration)
@@ -820,7 +637,7 @@ class AuraModifier extends Modifier:
 
 	func on_applied(unit: Unit) -> void:
 		super(unit)
-		_aura = BuffAura.new()
+		_aura = HummingbirdFx.BuffAura.new()
 		_aura.color = aura_color
 		_aura.node_name = aura_name
 		unit.add_child(_aura)
@@ -833,140 +650,14 @@ class AuraModifier extends Modifier:
 
 
 # =====================================================================================
-# Внешний вид
+# Внешний вид — HummingbirdModel (hummingbird_model.gd), эффекты — HummingbirdFx
+# (hummingbird_fx.gd)
 # =====================================================================================
 
-const MODEL := preload("res://assets/heroes/hummingbird/hummingbird.glb")
-## Сверху птица должна читаться не мельче других героев.
-const VISUAL_SCALE := 1.35
-const ANIMATION_BLEND := 0.12
-## Кадр укола в клипах attack_1/attack_2 (9-й из 30 в секунду).
-const STRIKE_TIME := 0.3
-## При какой скорости клип fly идёт с обычной скоростью.
-const FLY_REFERENCE_SPEED := 3.15
-
-var _model: Node3D = null
-var _animation: AnimationPlayer = null
-var _mesh: MeshInstance3D = null
-var _blink_index := -1
-var _blink_time := 0.0
-var _blink_tween: Tween = null
-var _second_strike := false
-
-
 func _build_visual() -> Node3D:
-	var root := Node3D.new()
-	_model = MODEL.instantiate() as Node3D
-	_model.name = "Model"
-	_model.scale = Vector3.ONE * VISUAL_SCALE
-	root.add_child(_model)
-	_animation = _model.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip: StringName in [&"idle", &"fly"]:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	for instance: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
-		_use_vertex_colors(instance)
-		# Веера крыльев полупрозрачные: тень от них была бы сплошной.
-		if instance.name.begins_with("WingBlur"):
-			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_mesh = _model.find_child("Hummingbird", true, false) as MeshInstance3D
-	_blink_index = _mesh.find_blend_shape_by_name(&"Blink")
-	_mesh.set_blend_shape_value(_blink_index, 0.0)
-	_blink_time = randf_range(2.5, 5.0)
-	return root
-
-
-## В импорте glTF материал может не брать цвет вершин (атрибут Tint) — включаем.
-static func _use_vertex_colors(instance: MeshInstance3D) -> void:
-	var mesh := instance.mesh as ArrayMesh
-	if mesh == null:
-		return
-	for surface in mesh.get_surface_count():
-		var material := mesh.surface_get_material(surface) as StandardMaterial3D
-		if material != null:
-			material.vertex_color_use_as_albedo = (mesh.surface_get_format(surface) & Mesh.ARRAY_FORMAT_COLOR) != 0
+	return model.build()
 
 
 ## Точка кончика клюва в мире (для эффектов удара).
 func get_beak_tip() -> Vector3:
-	var skeleton := _model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var bone := skeleton.find_bone("beak_tip")
-	return skeleton.global_transform * skeleton.get_bone_global_pose(bone).origin
-
-
-# --- Анимация -----------------------------------------------------------------------
-
-func _animate(delta: float) -> void:
-	if _animation == null or is_dead:
-		return
-	var clip := _animation.current_animation
-	if clip != &"attack_1" and clip != &"attack_2" and clip != &"cast" and clip != &"dash":
-		_play_locomotion()
-	_blink_time -= delta
-	if _blink_time <= 0.0:
-		_blink_time = randf_range(2.5, 5.0)
-		_blink_tween = create_tween()
-		var value := NodePath("blend_shapes/Blink")
-		_blink_tween.tween_property(_mesh, value, 1.0, 0.055)
-		_blink_tween.tween_interval(0.028)
-		_blink_tween.tween_property(_mesh, value, 0.0, 0.075)
-
-
-func _play_locomotion() -> void:
-	if is_walking():
-		_play_visual(&"fly")
-		_animation.speed_scale = maxf(visual_speed, 1.0) / FLY_REFERENCE_SPEED
-	else:
-		_play_visual(&"idle")
-
-
-func _play_visual(clip: StringName, speed: float = 1.0, restart := false) -> void:
-	if _animation.current_animation != clip or restart:
-		_animation.speed_scale = 1.0
-		_animation.play(clip, ANIMATION_BLEND, speed)
-		if restart:
-			_animation.seek(0.0, true)
-
-
-## Укол клювом: два клипа по очереди, кадр укола совпадает с концом игрового замаха.
-func _on_attack_started_anim(_target: Unit) -> void:
-	if _animation == null or is_dead:
-		return
-	var clip := &"attack_2" if _second_strike else &"attack_1"
-	_second_strike = not _second_strike
-	_play_visual(clip, STRIKE_TIME / maxf(get_attack_point_time(), 0.001), true)
-
-
-func _on_ability_cast_anim(ability: Ability) -> void:
-	# У рывка свой клип (play_dash_animation), его не перебиваем.
-	if _animation != null and not is_dead and not ability is SwiftDash:
-		_play_visual(&"cast", 1.0, true)
-
-
-## Рывок (W): короткий клип «стрелой».
-func play_dash_animation() -> void:
-	if _animation != null and not is_dead:
-		_play_visual(&"dash", 1.0, true)
-
-
-func _play_death() -> void:
-	if _animation == null:
-		return
-	_visual.show()
-	_play_visual(&"death", 1.0, true)
-
-
-func _on_visual_animation_finished(clip: StringName) -> void:
-	if clip == &"death":
-		if is_dead:
-			_visual.hide()
-	elif not is_dead:
-		_play_locomotion()
-
-
-func _on_respawned_anim(_hero: Hero) -> void:
-	if _blink_tween != null:
-		_blink_tween.kill()
-	_mesh.set_blend_shape_value(_blink_index, 0.0)
-	_blink_time = randf_range(2.5, 5.0)
-	_animation.stop()
-	_play_visual(&"idle")
+	return model.get_beak_tip()

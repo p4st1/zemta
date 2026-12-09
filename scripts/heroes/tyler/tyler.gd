@@ -14,13 +14,11 @@ extends Hero
 ##                           оба пропадают с карты, победитель возвращается, проигравший
 ##                           погибает
 ##
-## Модель — assets/heroes/tyler/tyler.glb (собирается tools/blender/tyler_import.py из готовой
-## модели): скелет и клипы idle, run, attack, cast, death. Мыло, пока оно есть, — в правом
-## кулаке (сокет hand_item.R).
+## Файлы героя: tyler.gd — характеристики и способности (логика);
+## tyler_model.gd — модель и анимация (TylerModel); tyler_fx.gd — эффекты способностей (TylerFx).
 
 const PORTRAIT := preload("res://assets/heroes/tyler/portrait.png")
 
-const MODEL := preload("res://assets/heroes/tyler/tyler.glb")
 const ICON_BREPSI := preload("res://assets/heroes/tyler/brepsi.png")
 const ICON_NITROGLYCERIN := preload("res://assets/heroes/tyler/nitroglycerin.png")
 const ICON_SOAP := preload("res://assets/heroes/tyler/soap.png")
@@ -29,20 +27,11 @@ const BREPSI_COLOR := Color(0.15, 0.35, 0.85)
 const NITRO_COLOR := Color(0.85, 0.42, 0.12)
 const SOAP_COLOR := Color(0.96, 0.78, 0.82)
 
-## Смена клипов — плавная, за столько секунд.
-const ANIMATION_BLEND := 0.14
-## При этой скорости (м/с) клип run играет со скоростью 1: ноги не скользят по земле.
-const RUN_REFERENCE_SPEED := 1.75
-## Момент удара в клипе attack (кадр 7 из 30 в секунду): подгоняется под attack_point.
-const ATTACK_HIT_TIME := 7.0 / 30.0
-
-var _body: Node3D = null
-var _animation: AnimationPlayer = null
-
 var nitro: Nitroglycerin = null
 var detonate: Detonate = null
 var soap: Soap = null
-var _soap_in_hand: MeshInstance3D = null
+## Модель и анимация (tyler_model.gd).
+var model: TylerModel = null
 
 
 func _init() -> void:
@@ -65,6 +54,7 @@ func _init() -> void:
 	base_move_speed = 3.1
 	is_ranged = false
 
+	model = TylerModel.new(self)
 	add_ability(Brepsi.new())
 	nitro = add_ability(Nitroglycerin.new()) as Nitroglycerin
 	soap = add_ability(Soap.new()) as Soap
@@ -75,21 +65,15 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	attack_started.connect(_on_attack_started_anim)
-	ability_cast.connect(_on_ability_cast_anim)
-	respawned.connect(func(_hero: Hero) -> void:
-		_animation.stop()
-		_play_visual(&"idle"))
-	_animation.animation_finished.connect(_on_visual_animation_finished)
-	_play_visual(&"idle")
-	# Сразу в стойку: у героя-витрины в меню обработка выключена, и сам клип не пошёл бы.
-	_animation.seek(0.0, true)
+	attack_started.connect(func(_target: Unit) -> void: model.play_attack())
+	ability_cast.connect(func(_ability: Ability) -> void: model.play_cast())
+	respawned.connect(func(_hero: Hero) -> void: model.on_respawned())
+	model.start()
 
 
 func _process(delta: float) -> void:
-	_animate(delta)
-	if _soap_in_hand != null:
-		_soap_in_hand.visible = soap.has_soap
+	model.animate(delta)
+	model.set_soap_visible(soap.has_soap)
 
 
 # =====================================================================================
@@ -122,7 +106,7 @@ class Brepsi extends Ability:
 
 	func _on_cast(unit: Unit, _point: Vector3) -> void:
 		unit.heal(unit.get_max_health() * get_value("heal") / 100.0, owner)
-		Tyler.show_bottle(unit)
+		TylerFx.show_bottle(unit)
 
 
 # =====================================================================================
@@ -225,7 +209,7 @@ class NitroCharge extends AreaEffect:
 
 	func _init() -> void:
 		radius = RADIUS
-		with_fx(Tyler.nitro_fx)
+		with_fx(TylerFx.nitro)
 
 	## Взрыв: урон врагам в радиусе, огненная вспышка; заряд исчезает.
 	func explode() -> void:
@@ -241,38 +225,6 @@ class NitroCharge extends AreaEffect:
 	## Шашки пропадают сразу: их место занимает вспышка (или заряд просто сняли).
 	func _fx_fade_time(_expired: bool) -> float:
 		return 0.0
-
-
-## Картинка заряда: три шашки и мигающий огонёк.
-class NitroFx extends Fx:
-	const STICK_COLOR := Color(0.75, 0.16, 0.12)
-	const LIGHT_COLOR := Color(1.0, 0.3, 0.1)
-
-	var _light: Node3D = null
-	var _blink := 0.0
-
-	func _ready() -> void:
-		for i in 3:
-			var stick := Tyler._part(CylinderMesh.new(), STICK_COLOR, Vector3((i - 1) * 0.09, 0.07, 0))
-			(stick.mesh as CylinderMesh).top_radius = 0.05
-			(stick.mesh as CylinderMesh).bottom_radius = 0.05
-			(stick.mesh as CylinderMesh).height = 0.32
-			stick.rotation.x = PI * 0.5
-			add_child(stick)
-		_light = CombatFx.part(self, CombatFx.quad(0.24),
-			CombatFx.glow_material(LIGHT_COLOR, 3.0, "dot", true), Vector3(0, 0.17, 0))
-
-	func _process(delta: float) -> void:
-		_blink = fmod(_blink + delta, 1.0)
-		_light.visible = _blink < 0.25
-
-
-static func nitro_fx(area: AreaEffect) -> Fx:
-	var fx := NitroFx.new()
-	fx.name = "NitroFx"
-	fx.seen_by = Fx.Seen.ALLIES
-	fx.source = area.get_caster()
-	return fx.place(area.get_parent(), area.global_position)
 
 
 # =====================================================================================
@@ -353,7 +305,6 @@ class Soap extends Ability:
 		_set_mode(true)
 
 
-## Способность, которой пока нет (R — следующий шаг): изучить и применить нельзя.
 # =====================================================================================
 # R — Бойцовский клуб
 # =====================================================================================
@@ -397,120 +348,14 @@ class FightClubCall extends Ability:
 			FightClub.start(owner, target)
 
 
-## Бутылка взлетает над головой цели, кружится и тает.
-static func show_bottle(unit: Unit) -> void:
-	var bottle := Node3D.new()
-	var glass := _part(CylinderMesh.new(), BREPSI_COLOR, Vector3(0, 0.22, 0))
-	(glass.mesh as CylinderMesh).top_radius = 0.11
-	(glass.mesh as CylinderMesh).bottom_radius = 0.13
-	(glass.mesh as CylinderMesh).height = 0.44
-	bottle.add_child(glass)
-	var neck := _part(CylinderMesh.new(), BREPSI_COLOR.lightened(0.2), Vector3(0, 0.52, 0))
-	(neck.mesh as CylinderMesh).top_radius = 0.04
-	(neck.mesh as CylinderMesh).bottom_radius = 0.1
-	(neck.mesh as CylinderMesh).height = 0.18
-	bottle.add_child(neck)
-	var label := _part(CylinderMesh.new(), Color(0.9, 0.15, 0.15), Vector3(0, 0.24, 0))
-	(label.mesh as CylinderMesh).top_radius = 0.135
-	(label.mesh as CylinderMesh).bottom_radius = 0.135
-	(label.mesh as CylinderMesh).height = 0.1
-	bottle.add_child(label)
-	unit.add_child(bottle)
-	bottle.position = Vector3(0, 2.0, 0)
-	var tween := bottle.create_tween().set_parallel()
-	tween.tween_property(bottle, "position:y", 2.8, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tween.tween_property(bottle, "rotation:y", TAU, 0.9)
-	tween.tween_property(bottle, "scale", Vector3.ONE * 0.2, 0.35).set_delay(0.55)
-	tween.chain().tween_callback(bottle.queue_free)
-
-
 # =====================================================================================
-# Модель и анимация
+# Внешний вид — TylerModel (tyler_model.gd), эффекты — TylerFx (tyler_fx.gd)
 # =====================================================================================
 
 func _build_visual() -> Node3D:
-	var visual := Node3D.new()
-	_body = MODEL.instantiate() as Node3D
-	_body.name = "Body"
-	visual.add_child(_body)
-	_animation = _body.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
-	for clip: StringName in [&"idle", &"run"]:
-		_animation.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-
-	# Кусок мыла в правом кулаке, пока его не бросили.
-	var skeleton := _body.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var socket := BoneAttachment3D.new()
-	socket.name = "RightHandItem"
-	socket.bone_name = "hand_item.R"
-	skeleton.add_child(socket)
-	_soap_in_hand = _part(BoxMesh.new(), SOAP_COLOR, Vector3.ZERO)
-	(_soap_in_hand.mesh as BoxMesh).size = Vector3(0.16, 0.07, 0.11)
-	_soap_in_hand.visible = false
-	socket.add_child(_soap_in_hand)
-	return visual
-
-
-static func _part(mesh: PrimitiveMesh, color: Color, at: Vector3) -> MeshInstance3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.85
-	mesh.material = material
-	var instance := MeshInstance3D.new()
-	instance.mesh = mesh
-	instance.position = at
-	return instance
-
-
-## Бег или стойка — по скорости; удар и бросок доигрываются до конца.
-func _animate(_delta: float) -> void:
-	if _animation == null or is_dead:
-		return
-	match _animation.current_animation:
-		&"attack":
-			if not is_attacking():
-				_play_locomotion()
-		&"cast":
-			pass
-		_:
-			_play_locomotion()
-
-
-func _play_locomotion() -> void:
-	if is_walking():
-		_play_visual(&"run")
-		_animation.speed_scale = maxf(visual_speed, 1.0) / RUN_REFERENCE_SPEED
-	else:
-		_play_visual(&"idle")
-
-
-func _play_visual(clip: StringName, speed: float = 1.0, restart: bool = false) -> void:
-	if _animation.current_animation == clip:
-		if not restart:
-			return
-		_animation.stop(true)
-	_animation.speed_scale = 1.0
-	_animation.play(clip, ANIMATION_BLEND, speed)
-
-
-## Удар правой: кулак доходит до цели как раз в момент attack_point.
-func _on_attack_started_anim(_target: Unit) -> void:
-	if _animation != null and not is_dead:
-		_play_visual(&"attack", ATTACK_HIT_TIME / maxf(get_attack_point_time(), 0.001), true)
-
-
-func _on_ability_cast_anim(_ability: Ability) -> void:
-	if _animation != null and not is_dead:
-		_play_visual(&"cast", 1.0, true)
+	return model.build()
 
 
 func _on_death(killer: Unit) -> void:
 	super(killer)
-	# Hero прячет модель сразу — показываем, пока играет падение.
-	if _animation != null:
-		_visual.show()
-		_play_visual(&"death")
-
-
-func _on_visual_animation_finished(clip: StringName) -> void:
-	if clip == &"death" and is_dead:
-		_visual.hide()
+	model.on_death()
