@@ -234,8 +234,8 @@ func _on_navigation_baked() -> void:
 const HEROES := {
 	"arya": preload("res://scripts/heroes/arya.gd"),
 	"rock_star": preload("res://scripts/heroes/rock_star.gd"),
-	"authority": preload("res://scripts/heroes/authority.gd"),
-	"inkwell": preload("res://scripts/heroes/inkwell.gd"),
+	"authority": preload("res://scripts/heroes/authority/authority.gd"),
+	"inkwell": preload("res://scripts/heroes/inkwell/inkwell.gd"),
 	"hummingbird": preload("res://scripts/heroes/hummingbird.gd"),
 	"tyler": preload("res://scripts/heroes/tyler.gd"),
 }
