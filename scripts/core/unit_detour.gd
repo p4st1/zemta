@@ -4,13 +4,14 @@ extends RefCounted
 ## путь вокруг неё). Навигационная сетка юнитов не знает, а взгляд вперёд (Actor._steer)
 ## видит только на пару метров — стенку из стоящих крипов он не обойдёт.
 ##
-## Ищем A* по клеткам RADIUS×2 вокруг юнита: непроходимы клетки вне проходимой земли
+## Ищем A* по клеткам (CELL — мельче юнита, чтобы видеть щели между соседями) в окне
+## RADIUS×2 вокруг юнита: непроходимы клетки вне проходимой земли
 ## (WalkGrid) и клетки, куда не встать из-за стоящего соседа. Идущих соседей не
 ## учитываем — их обходит Actor._steer по их скорости.
 
 ## Полуразмер окна поиска и размер клетки (м).
 const RADIUS := 5.0
-const CELL := 0.5
+const CELL := 0.25
 const SIZE := int(RADIUS * 2.0 / CELL)
 ## Соседи по сетке: 4 прямых и 4 диагональных хода (смещение, цена).
 const STEPS := [
@@ -39,21 +40,13 @@ static func find(unit: Actor, goal: Vector3) -> PackedVector3Array:
 	cost.fill(INF)
 	var closed := PackedByteArray()
 	closed.resize(SIZE * SIZE)
-	var open: Array[int] = [_index(start)]
+	var open := _Heap.new()
+	open.push(_index(start), _distance(start, target))
 	cost[_index(start)] = 0.0
 	var best := _index(start)
 	var best_left := _distance(start, target)
 	while not open.is_empty():
-		# Окно маленькое (400 клеток) — минимум ищем простым перебором.
-		var pick := 0
-		var pick_score := INF
-		for i in open.size():
-			var score: float = cost[open[i]] + _distance(_cell(open[i]), target)
-			if score < pick_score:
-				pick_score = score
-				pick = i
-		var current: int = open[pick]
-		open.remove_at(pick)
+		var current := open.pop()
 		if closed[current]:
 			continue
 		closed[current] = 1
@@ -78,8 +71,10 @@ static func find(unit: Actor, goal: Vector3) -> PackedVector3Array:
 			if through < cost[index]:
 				cost[index] = through
 				came[index] = current
-				open.append(index)
-	if best == _index(start):
+				open.push(index, through + _distance(next, target))
+	# До цели не дойти — ведём к ближайшей доступной клетке, но только если это заметно
+	# ближе к цели, чем стоим сейчас: иначе обход завёл бы в тупик и там бы и оставил.
+	if best != _index(target) and best_left > _distance(start, target) - 1.0 / CELL:
 		return PackedVector3Array()
 	var cells: Array[int] = []
 	var at := best
@@ -165,3 +160,49 @@ static func _cell(index: int) -> Vector2i:
 static func _distance(a: Vector2i, b: Vector2i) -> float:
 	var d := (a - b).abs()
 	return maxi(d.x, d.y) + 0.4142 * mini(d.x, d.y)
+
+
+## Двоичная куча (минимум сверху) для открытого списка A*.
+class _Heap:
+	var _keys: Array[float] = []
+	var _values: Array[int] = []
+
+	func is_empty() -> bool:
+		return _values.is_empty()
+
+	func push(value: int, key: float) -> void:
+		_keys.append(key)
+		_values.append(value)
+		var i := _keys.size() - 1
+		while i > 0:
+			var parent := (i - 1) / 2
+			if _keys[parent] <= _keys[i]:
+				break
+			_swap(i, parent)
+			i = parent
+
+	func pop() -> int:
+		var top := _values[0]
+		var last := _keys.size() - 1
+		_swap(0, last)
+		_keys.pop_back()
+		_values.pop_back()
+		var i := 0
+		while true:
+			var smallest := i
+			for child in [2 * i + 1, 2 * i + 2]:
+				if child < _keys.size() and _keys[child] < _keys[smallest]:
+					smallest = child
+			if smallest == i:
+				break
+			_swap(i, smallest)
+			i = smallest
+		return top
+
+	func _swap(a: int, b: int) -> void:
+		var key := _keys[a]
+		_keys[a] = _keys[b]
+		_keys[b] = key
+		var value := _values[a]
+		_values[a] = _values[b]
+		_values[b] = value

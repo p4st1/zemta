@@ -144,7 +144,8 @@ func _update() -> void:
 			_follow = null
 			_following = false
 			_finish(0.2, 0.0)
-	var shown := is_seen(seen_by, source, global_position)
+	# Хозяин эффекта мог уже исчезнуть (крип умер и удалён) — тогда как без хозяина.
+	var shown := is_seen(seen_by, source if is_instance_valid(source) else null, global_position)
 	if shown and _following and not _follow.is_visible_in_tree():
 		shown = false
 	visible = shown

@@ -48,6 +48,24 @@ const SCENARIOS := [
 	["hero past mid T3", [[16.0, 50.0, 38.0, &"hero", 28.0]], [], [1.1, 2.5, 5]],
 ]
 
+## Схватки: [название, юниты, порог — за сколько секунд все идущие начинают бить].
+## Ближний бой должен облеплять цель, а не ждать в очереди за спинами своих.
+## Юнит: [x от LANE_X, z начала, z конца, &"hero"/&"creep", сторона (0 — Заря, 1 — Мгла)].
+## Стоит на месте, если z конца = z начала. Все неубиваемые и бьют без урона.
+const FIGHTS := [
+	["5 creeps vs 1 creep", [[0.0, -9.0, -9.0, &"creep", 1],
+		[-0.5, 0.0, -20.0, &"creep", 0], [0.5, 0.0, -20.0, &"creep", 0], [-0.5, 1.0, -20.0, &"creep", 0],
+		[0.5, 1.0, -20.0, &"creep", 0], [0.0, 2.0, -20.0, &"creep", 0]], 5.0],
+	["6 creeps vs 1 hero", [[0.0, -9.0, -9.0, &"hero", 1],
+		[-0.5, 0.0, -20.0, &"creep", 0], [0.5, 0.0, -20.0, &"creep", 0], [-0.5, 1.0, -20.0, &"creep", 0],
+		[0.5, 1.0, -20.0, &"creep", 0], [-0.5, 2.0, -20.0, &"creep", 0], [0.5, 2.0, -20.0, &"creep", 0]], 5.0],
+	["wave vs wave 4x4", [
+		[-0.5, 0.0, -24.0, &"creep", 0], [0.5, 0.0, -24.0, &"creep", 0], [-0.5, 1.0, -24.0, &"creep", 0],
+		[0.5, 1.0, -24.0, &"creep", 0],
+		[-0.5, -20.0, 4.0, &"creep", 1], [0.5, -20.0, 4.0, &"creep", 1], [-0.5, -21.0, 4.0, &"creep", 1],
+		[0.5, -21.0, 4.0, &"creep", 1]], 7.0],
+]
+
 var _failed := 0
 
 
@@ -63,6 +81,9 @@ func _initialize() -> void:
 	for scenario: Array in SCENARIOS:
 		for repeat in REPEATS:
 			await _run(world, scenario, repeat)
+	for fight: Array in FIGHTS:
+		for repeat in REPEATS:
+			await _run_fight(world, fight, repeat)
 	print("move_bench: %s" % ("OK" if _failed == 0 else "%d FAILED" % _failed))
 	quit(1 if _failed > 0 else 0)
 
@@ -144,3 +165,55 @@ func _measure(w: Dictionary, frames: int) -> void:
 		w.slide += 1
 	if velocity.length() < 0.5 and frames > 20:
 		w.stuck += 1
+
+
+func _run_fight(world: Node3D, fight: Array, repeat: int) -> void:
+	var spawned: Array[Node] = []
+	for i in repeat:
+		spawned.append(Node.new())
+	var engaged := {}
+	var walkers: Array[Actor] = []
+	for m: Array in fight[1]:
+		var from := Terrain.on_ground(Vector3(LANE_X + m[0], 0.0, m[1]))
+		var to := Terrain.on_ground(Vector3(LANE_X + m[0], 0.0, m[2]))
+		var route: Array[Vector3] = [from, to]
+		var unit := Creep.create(Unit.Team.DAWN if m[4] == 0 else Unit.Team.DUSK, Creep.CreepType.MELEE, route)
+		if m[3] == &"hero":
+			unit.acceleration_time = 0.0
+			unit.base_move_speed = 3.0
+			unit.collision_radius = 0.5
+		unit.base_max_health = 1.0e6
+		unit.base_damage_min = 0.0
+		unit.base_damage_max = 0.0
+		world.add_child(unit)
+		unit.global_position = from
+		if MapLayout.flat_distance(from, to) > 0.1:
+			unit.look_at(Vector3(to.x, from.y, to.z))
+			walkers.append(unit)
+		spawned.append(unit)
+		unit.attack_started.connect(func(_t: Unit) -> void:
+			if not engaged.has(unit):
+				engaged[unit] = Engine.get_physics_frames())
+	var start := Engine.get_physics_frames()
+	var frames := 0
+	while frames < TIME_LIMIT * 60.0:
+		await physics_frame
+		frames += 1
+		if walkers.all(func(u: Actor) -> bool: return engaged.has(u)):
+			break
+	var times: Array[float] = []
+	for u in walkers:
+		times.append((engaged[u] - start) / 60.0 if engaged.has(u) else INF)
+	times.sort()
+	var ok: bool = times.back() <= fight[2]
+	if not ok:
+		_failed += 1
+	print(("  " if ok else "! ") + "%-28s r%d | engaged at: %s" % [fight[0], repeat,
+		" ".join(times.map(func(t: float) -> String: return "%.1f" % t if t < INF else "NEVER"))])
+	for node in spawned:
+		if node is Node3D:
+			node.queue_free()
+		else:
+			node.free()
+	await physics_frame
+	await physics_frame

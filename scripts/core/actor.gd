@@ -215,6 +215,7 @@ func _process_idle() -> void:
 		_acquire_timer = ACQUIRE_INTERVAL
 		attack_target = find_auto_target(acquisition_range)
 	if attack_target != null:
+		_retarget_if_crowded(acquisition_range)
 		_engage(attack_target, kind != Kind.BUILDING)
 
 
@@ -240,6 +241,7 @@ func _process_attack_move() -> void:
 		_acquire_timer = ACQUIRE_INTERVAL
 		attack_target = find_auto_target(acquisition_range)
 	if attack_target != null:
+		_retarget_if_crowded(acquisition_range)
 		_engage(attack_target, true)
 	elif _move_to(order_point):
 		_set_order(Order.IDLE)
@@ -273,7 +275,87 @@ func _engage(target: Unit, can_chase: bool) -> void:
 		return
 	_cancel_windup()
 	if can_chase:
-		_move_to(target.global_position)
+		_move_to(_approach_point(target))
+
+
+# --- Место у цели ----------------------------------------------------------------------
+# Ближний бой: подходя к цели, идём не в её центр, а на свободное место вокруг неё —
+# крипы облепляют цель, а не ждут в очереди за спиной у своих.
+
+## Места ищем только для ближнего боя и только вблизи цели (м).
+const SLOT_MAX_RANGE := 2.0
+const SLOT_LOOK_DISTANCE := 4.0
+## Сколько мест на кольце вокруг цели и как часто пересматриваем выбор (с).
+const SLOT_COUNT := 16
+const SLOT_INTERVAL := 0.3
+
+var _slot_target: Unit = null
+var _slot_offset := Vector3.INF
+var _slot_timer := 0.0
+
+
+## Куда идти, чтобы бить target.
+func _approach_point(target: Unit) -> Vector3:
+	var center := target.global_position
+	if get_attack_range() > SLOT_MAX_RANGE or not blocks_movement() \
+			or flat_distance_to(center) > SLOT_LOOK_DISTANCE + target.collision_radius:
+		_slot_target = null
+		return center
+	_slot_timer -= _delta
+	if _slot_target != target or _slot_timer <= 0.0 or (_slot_offset != Vector3.INF \
+			and _slot_taken(center + _slot_offset, target)):
+		_slot_target = target
+		_slot_timer = SLOT_INTERVAL
+		_slot_offset = _find_slot(target)
+	return center if _slot_offset == Vector3.INF else center + _slot_offset
+
+
+## Свободное место у цели (смещение от её центра) — ближайшее к тому направлению,
+## откуда мы подходим. INF — всё занято.
+func _find_slot(target: Unit) -> Vector3:
+	var center := target.global_position
+	var ring := target.collision_radius + collision_radius + get_attack_range() * 0.5
+	var from := _flat(global_position - center)
+	if from.length_squared() < 0.0001:
+		from = Vector3.FORWARD
+	from = from.normalized() * ring
+	for k in SLOT_COUNT / 2 + 1:
+		for side in ([1] if k == 0 or k == SLOT_COUNT / 2 else [1, -1]):
+			var offset := from.rotated(Vector3.UP, side * k * TAU / SLOT_COUNT)
+			var point := center + offset
+			if WalkGrid.is_ready() and not WalkGrid.cell_walkable(point):
+				continue
+			if not _slot_taken(point, target):
+				return offset
+	return Vector3.INF
+
+
+## Цель, выбранная сама (не приказом), со всех сторон облеплена — берём другого врага
+## рядом, у которого есть свободное место (как в Dota: крип не ждёт за спинами своих).
+func _retarget_if_crowded(radius: float) -> void:
+	if attack_target == null or _slot_target != attack_target or _slot_offset != Vector3.INF \
+			or _slot_timer < SLOT_INTERVAL - 0.0001 or is_in_attack_range(attack_target):
+		return
+	var best: Unit = null
+	var best_score := INF
+	for other in UnitCollision.nearby(self, global_position, radius + MAX_COLLISION_RADIUS * 2.0):
+		if other == attack_target or not is_enemy_of(other) or not Unit.is_valid_target(other) \
+				or edge_distance_to(other) > radius or other.is_hidden_by(&"fog"):
+			continue
+		var score := _target_score(other)
+		if score < best_score and _find_slot(other) != Vector3.INF:
+			best_score = score
+			best = other
+	if best != null:
+		attack_target = best
+
+
+## Занято ли место point кем-то, кроме нас и цели.
+func _slot_taken(point: Vector3, target: Unit) -> bool:
+	for other in UnitCollision.nearby(self, point, collision_radius + MAX_COLLISION_RADIUS):
+		if other != target and _flat(other.global_position - point).length() < collision_radius + other.collision_radius + 0.05:
+			return true
+	return false
 
 
 # --- Цикл атаки --------------------------------------------------------------------
@@ -756,6 +838,8 @@ const STEER_STEPS := 12
 ## Обходим с запасом: так юнит проходит мимо пачки, не задевая её. Если с запасом
 ## дороги нет — идём впритык (тогда можно и зацепиться).
 const STEER_MARGIN := 0.2
+## Если обход с запасом уводит круче этого — смотрим, нет ли пути прямее впритык.
+const STEER_TIGHT_ANGLE := deg_to_rad(45.0)
 ## Свернув в одну сторону, какое-то время предпочитаем её — без метаний влево-вправо.
 const STEER_SIDE_MEMORY := 0.6
 ## Фора своей стороне обхода (в шагах STEER_ANGLE).
@@ -786,11 +870,17 @@ func _steer(desired: Vector3, goal: Vector3) -> Vector3:
 	var obstacles := _steer_obstacles(desired, reach)
 	if obstacles.is_empty() or _path_clear(desired, reach, obstacles, STEER_MARGIN):
 		return desired
-	# С запасом → впритык → хоть на шаг (окружили).
-	for attempt: Array in [[reach, STEER_MARGIN], [reach, 0.0], [minf(STEER_SHORT_LOOKAHEAD, reach), 0.0]]:
-		var found := _find_open_direction(desired, attempt[0], obstacles, attempt[1])
-		if found != Vector3.ZERO:
-			return found
+	# С запасом; если с запасом надо сильно свернуть — впритык, если так прямее
+	# (щель между соседями по курсу); иначе хоть на шаг (окружили).
+	var found := _find_open_direction(desired, reach, obstacles, STEER_MARGIN)
+	if found == Vector3.ZERO or found.angle_to(desired) > STEER_TIGHT_ANGLE:
+		var tight := _find_open_direction(desired, reach, obstacles, 0.0)
+		if tight != Vector3.ZERO and (found == Vector3.ZERO or tight.angle_to(desired) < found.angle_to(desired) - 0.01):
+			found = tight
+	if found == Vector3.ZERO:
+		found = _find_open_direction(desired, minf(STEER_SHORT_LOOKAHEAD, reach), obstacles, 0.0)
+	if found != Vector3.ZERO:
+		return found
 	# Зажали со всех сторон — стоим и ждём, пока откроется проход (не топчемся на месте).
 	if _boxed_in(obstacles):
 		return Vector3.ZERO
@@ -811,6 +901,9 @@ func _boxed_in(obstacles: Array[Actor]) -> bool:
 ## STEER_SIDE_BIAS шагов. Но направление, уводящее назад от цели (круче 90°), всегда
 ## хуже любого, что к цели приближает: не уходим назад, если можно обойти с другой стороны.
 func _find_open_direction(desired: Vector3, reach: float, obstacles: Array[Actor], margin: float) -> Vector3:
+	# Прямо (например, в щель впритык) — если можно, не сворачиваем вовсе.
+	if _path_clear(desired, reach, obstacles, margin) and _walkable(desired, reach):
+		return desired
 	var own := _steer_side if _steer_side_left > 0.0 and _steer_side != 0 \
 		else _preferred_side(desired, reach, obstacles)
 	var forward_steps := int(PI * 0.5 / STEER_ANGLE)
