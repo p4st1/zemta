@@ -283,17 +283,19 @@ class Soap extends Ability:
 		_set_mode(false)
 		var damage := get_value("damage")
 		var hero := owner
-		Projectile.launch(owner, _target_unit, THROW_SPEED, 0.0, Unit.DamageType.PURE,
-			func(hit: Unit, _projectile: Projectile) -> void:
+		var soap := Projectile.launch(owner, _target_unit, THROW_SPEED, 0.0, Unit.DamageType.PURE,
+			func(hit: Unit, projectile: Projectile) -> void:
+				TylerFx.soap_impact(projectile)
 				if is_instance_valid(hero):
 					hit.take_damage(damage, hero, Unit.DamageType.PURE),
 			SOAP_COLOR, 0.14)
+		TylerFx.dress_soap(soap)
 		cast.emit(self)
 
 	func _on_cast(unit: Unit, _point: Vector3) -> void:
 		Modifier.new(&"liposuction", owner, get_value("duration")).named("Липосакция") \
 			.as_debuff(SOAP_COLOR).with_bonus(Unit.Stat.DAMAGE_TAKEN, get_value("amplify") / 100.0) \
-			.apply_to(unit)
+			.with_fx(TylerFx.soap_mark.bind(owner)).apply_to(unit)
 		_set_mode(true)
 
 

@@ -439,6 +439,9 @@ class SwiftDash extends Ability:
 		if not is_dashing:
 			return
 		is_dashing = false
+		if not owner.is_dead:
+			# Фактический путь: оглушение может оборвать рывок раньше _to.
+			HummingbirdFx.dash(_from, owner.global_position, owner.team, owner)
 		(owner as Hummingbird).on_dash_finished()
 
 	## Заряды копятся по одному, даже пока способность не нужна.

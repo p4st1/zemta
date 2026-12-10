@@ -157,7 +157,7 @@ func steal_abilities(victim: Hero, duration: float) -> void:
 	var badge := Modifier.new(&"stolen_faces", self, duration).named("Чужое лицо: " + victim.unit_name)
 	badge.icon_color = Color(0.55, 0.35, 0.75)
 	badge.icon = ICON_THOUSAND_FACES
-	badge.apply_to(self)
+	badge.with_fx(AryaFx.faces_borrowed).apply_to(self)
 	model.set_disguise(AryaModel.guess_hero_color(victim))
 
 
@@ -165,6 +165,7 @@ func steal_abilities(victim: Hero, duration: float) -> void:
 func restore_abilities(with_sound := true) -> void:
 	if with_sound and not is_dead and _own_abilities.any(func(own: Ability) -> bool: return own != null):
 		SoundFx.play(self, SOUND_RESTORE)
+		AryaFx.faces_restore(self)
 	for i in STOLEN_SLOTS:
 		if _own_abilities[i] == null:
 			continue
@@ -271,6 +272,7 @@ class SummonWolfhound extends Ability:
 		wolf.position = owner.global_position + behind
 		owner.get_parent().add_child(wolf)
 		wolf.rotation.y = owner.rotation.y
+		AryaFx.wolf_summon(wolf)
 
 
 ## Волкодав: следует за хозяином и лечит его. Не атакует.
@@ -382,6 +384,7 @@ class Wolfhound extends Actor:
 	func _on_death(killer: Unit) -> void:
 		super(killer)
 		SoundFx.play_at(self, global_position, SOUND_WOLF_LEAVE if _expired else SOUND_WOLF_DEATH)
+		AryaFx.wolf_leave(self, not _expired)
 		remove_from_group("units")
 		model.play_death()
 
@@ -485,7 +488,7 @@ class ThousandFaces extends Ability:
 			.named("Метка безликих")
 		_mark.icon_color = icon_color
 		_mark.icon = icon
-		_mark.apply_to(owner)
+		_mark.with_fx(AryaFx.faces_mark).apply_to(owner)
 		_watch_enemy_heroes()
 		(owner as Arya).model.show_mask(true)
 		SoundFx.play(owner, SOUND_R_CAST)
@@ -528,6 +531,7 @@ class ThousandFaces extends Ability:
 		stop_mark_loop()
 		(owner as Arya).steal_abilities(victim as Hero, get_value("steal_duration"))
 		SoundFx.play(owner, SOUND_STEAL)
+		AryaFx.faces_steal(owner, victim)
 
 
 # =====================================================================================

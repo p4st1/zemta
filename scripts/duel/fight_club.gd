@@ -112,12 +112,19 @@ func _finish(result: Dictionary) -> void:
 	_done = true
 	_bring_back()
 	var winner: int = result.get("winner", -1)
+	var heroes: Array[Hero] = [tyler, target]
 	if winner >= 0:
-		var heroes: Array[Hero] = [tyler, target]
 		var winner_hero := heroes[winner]
 		var loser := heroes[1 - winner]
+		if is_instance_valid(winner_hero):
+			TylerFx.duel_return(winner_hero)
 		if is_instance_valid(loser) and not loser.is_dead:
 			loser.die(winner_hero if is_instance_valid(winner_hero) else null)
+	else:
+		# Ничья: возвращаются оба.
+		for hero in heroes:
+			if is_instance_valid(hero):
+				TylerFx.duel_return(hero)
 	active.erase(self)
 	finished.emit(result)
 	queue_free()
@@ -134,13 +141,15 @@ func _exit_tree() -> void:
 func _take_out(hero: Hero) -> void:
 	hero.order_stop()
 	var modifier := Modifier.new(MODIFIER_ID, tyler, -1.0).named("Бойцовский клуб") \
-		.with_state(Unit.State.STUNNED).with_state(Unit.State.INVULNERABLE).with_state(Unit.State.PHASED)
+		.with_state(Unit.State.STUNNED).with_state(Unit.State.INVULNERABLE).with_state(Unit.State.PHASED) \
+		.with_fx(TylerFx.duel_marker)
 	modifier.icon_color = MODIFIER_COLOR
 	for ability in tyler.abilities:
 		if ability.id == MODIFIER_ID:
 			modifier.from_ability(ability)
 	modifier.apply_to(hero)
 	_modifiers.append(modifier)
+	TylerFx.duel_vanish(hero)
 	hero.set_hidden_by(&"fight_club", true)
 
 
