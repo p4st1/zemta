@@ -1,44 +1,23 @@
 class_name MainMenu
-extends Control
+extends MenuKit
 ## Главное меню и выбор героя.
 ##
 ##   Слева всегда — колонка профиля: аватарка, ник и друзья (MenuSidebar).
-##   Главная      — герой на подиуме в 3D, карточка матча, режим (1 на 1 / 2 на 2)
-##                  и большая кнопка «ИГРАТЬ» — запуск стадий матча (MatchSetup):
-##                  выбор героя → стратегия со стартовым закупом → загрузка матча.
+##   Главная      — герой на подиуме в 3D, карточка матча и большая кнопка «ИГРАТЬ»:
+##                  режим, поиск и подтверждение матча (MatchFinder). Матч принят — грузится
+##                  игра, и уже в ней идут выбор героя и стратегия (Pregame, MatchSetup).
 ##   Герои        — сетка героев: строка на каждый атрибут (сила / ловкость / интеллект),
 ##                  с 3D-портретами. Клик по герою — сетка пропадает, герой во весь экран:
 ##                  слева характеристики, справа способности (подсказка при наведении).
 ##                  Esc / «‹ ВСЕ ГЕРОИ» — к сетке.
 ##   Предметы     — все предметы магазина с описаниями (MenuItems).
 ##
-## Составы и покупки передаются в игру через Game.chosen_* (их заполняет MatchSetup).
+## Режим передаётся в игру через Game.chosen_mode и Game.pregame.
 ## Отладочные параметры --hero / --screenshot сразу запускают матч, минуя меню.
 
 const GAME_TITLE := "ЗАРЯ И МГЛА"
 const GAME_SCENE := "res://scenes/main.tscn"
 
-const COLOR_GOLD := Color(0.86, 0.74, 0.48)
-const COLOR_GOLD_DIM := Color(0.55, 0.45, 0.27)
-const COLOR_TEXT := Color(0.90, 0.88, 0.84)
-const COLOR_DIM := Color(0.58, 0.58, 0.56)
-const COLOR_PANEL := Color(0.04, 0.05, 0.06, 0.86)
-const COLOR_PANEL_EDGE := Color(0.30, 0.27, 0.22)
-const COLOR_PLAY := Color(0.17, 0.44, 0.19)
-const COLOR_PLAY_HOVER := Color(0.22, 0.55, 0.24)
-const COLOR_PLAY_EDGE := Color(0.50, 0.80, 0.42)
-const ATTRIBUTE_COLORS := {
-	Hero.Attribute.STRENGTH: Color(0.92, 0.32, 0.25),
-	Hero.Attribute.AGILITY: Color(0.35, 0.85, 0.35),
-	Hero.Attribute.INTELLIGENCE: Color(0.35, 0.65, 1.0),
-}
-const ATTRIBUTE_NAMES := {
-	Hero.Attribute.STRENGTH: "СИЛА",
-	Hero.Attribute.AGILITY: "ЛОВКОСТЬ",
-	Hero.Attribute.INTELLIGENCE: "ИНТЕЛЛЕКТ",
-}
-const PORTRAIT_SIZE := Vector2i(320, 180)
-const TILE_SIZE := Vector2(208, 117)
 ## В каждой строке сетки не меньше стольких мест (пустые — «скоро»): сетка ровная.
 const GRID_MIN_SLOTS := 4
 const TOP_BAR_HEIGHT := 62.0
@@ -52,17 +31,12 @@ const CAMERA_HOME := Vector3(0.0, 1.45, -6.2)
 const CAMERA_HOME_FOV := 34.0
 const CAMERA_DETAIL_DISTANCE := 5.4
 const CAMERA_DETAIL_FOV := 30.0
-## Насколько высоким делаем любого героя на подиуме (они разного роста).
-const SHOWCASE_HEIGHT := 2.0
 
-enum Screen { HOME, HEROES, ITEMS, SETUP }
+enum Screen { HOME, HEROES, ITEMS }
 
 var selected_hero := ""
 var screen: Screen = Screen.HOME
 
-var _title_font: Font = null
-var _heroes := {}  # ключ -> Hero (экземпляр для портрета: из него берём данные)
-var _portraits := {}  # ключ -> ViewportTexture
 var _tiles := {}  # ключ -> Button
 
 var _stage_camera: Camera3D = null
@@ -81,16 +55,12 @@ var _nav_buttons := {}  # Screen -> Button
 var _info: VBoxContainer = null
 var _tooltip: PanelContainer = null
 ## Подпись под кнопкой «Играть» на главной (режим матча).
-var _home_play_sub: Label = null
 ## Режим матча и союзник (в 2 на 2). Пустой союзник — случайный.
 var selected_mode := Game.MODE_1V1
-var _mode_buttons := {}  # режим -> Button
+## Кнопка «ИГРАТЬ», панель режима, поиск и «МАТЧ НАЙДЕН».
+var _finder: MatchFinder = null
 var _home_description: Label = null
 var _top_bar: Control = null
-## Стадии матча (выбор героя, стратегия), пока они идут.
-var _setup: MatchSetup = null
-## На стратегии свой герой стоит на подиуме.
-var _setup_shows_hero := false
 ## Список «Управление» на главной (клавиши — из настроек, обновляется после их закрытия).
 var _controls_grid: GridContainer = null
 
@@ -102,7 +72,6 @@ func _ready() -> void:
 		return
 	# Сохранённые настройки (окно, разрешение) — один раз при запуске игры.
 	Settings.ensure_loaded(get_window())
-	_title_font = UiFonts.title()
 
 	selected_hero = Game.chosen_hero if Game.HEROES.has(Game.chosen_hero) else Game.DEFAULT_HERO
 	selected_mode = Game.MODE_2V2 if Game.chosen_mode == Game.MODE_2V2 else Game.MODE_1V1
@@ -110,9 +79,8 @@ func _ready() -> void:
 	Game.chosen_enemies = []
 	_build_stage()
 	_build_vignette()
-	# Портреты рендерятся в отдельных маленьких 3D-сценах: нужны и сетке, и аватаркам.
-	for key in Game.HEROES:
-		_make_portrait(key)
+	# Шрифт и портреты (маленькие 3D-сцены): нужны и сетке, и аватаркам.
+	build_kit()
 	_build_home()
 	_build_hero_screen()
 	_items_screen = MenuItems.new(self)
@@ -121,6 +89,10 @@ func _ready() -> void:
 	add_child(_sidebar)
 	_build_top_bar()
 	_build_tooltip()
+	# Последним: окно «МАТЧ НАЙДЕН» должно быть поверх всего меню.
+	_finder = MatchFinder.new(self)
+	_finder.accepted.connect(func(_mode: String) -> void: _on_match_accepted())
+	add_child(_finder)
 	_select_hero(selected_hero)
 	_set_mode(selected_mode)
 	show_screen(Screen.HOME)
@@ -143,6 +115,7 @@ func show_screen(target: Screen) -> void:
 	for key in _nav_buttons:
 		var button: Button = _nav_buttons[key]
 		button.add_theme_color_override("font_color", COLOR_GOLD if key == target else COLOR_DIM)
+	_finder.set_home(target == Screen.HOME)
 	_refresh_hero_screen()
 
 
@@ -172,7 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## В сетке и в предметах героя на подиуме нет.
 func _frame_stage() -> void:
 	var detail := screen == Screen.HEROES and _detail_open
-	_stage_pivot.visible = screen == Screen.HOME or detail or screen == Screen.SETUP and _setup_shows_hero
+	_stage_pivot.visible = screen == Screen.HOME or detail
 	var camera_position := CAMERA_HOME
 	var fov := CAMERA_HOME_FOV
 	var offset := -1.25
@@ -189,15 +162,6 @@ func _frame_stage() -> void:
 	tween.tween_property(_stage_camera, "position", camera_position, 0.45)
 	tween.tween_property(_stage_camera, "fov", fov, 0.45)
 	tween.tween_property(_stage_camera, "h_offset", offset, 0.45)
-
-
-## Портрет героя (живая текстура 3D-сцены) или null.
-func portrait(key: String) -> Texture2D:
-	return _portraits.get(key)
-
-
-func hero_name(key: String) -> String:
-	return _heroes[key].unit_name if _heroes.has(key) else key
 
 
 func _select_hero(key: String) -> void:
@@ -217,43 +181,12 @@ func _start_game() -> void:
 # Стадии матча (MatchSetup)
 # =====================================================================================
 
-## «ИГРАТЬ» на главной: меню прячется, начинается выбор героя.
-func start_match_setup() -> void:
-	if _setup != null:
-		return
+## Матч найден и принят (MatchFinder): дальше — уже игра. Выбор героя, стратегия
+## и представление сторон идут в ней, поверх карты матча (Pregame).
+func _on_match_accepted() -> void:
 	Game.chosen_mode = selected_mode
-	screen = Screen.SETUP
-	_home.visible = false
-	_hero_screen.visible = false
-	_items_screen.visible = false
-	_sidebar.visible = false
-	_top_bar.visible = false
-	_tooltip.visible = false
-	_setup_shows_hero = false
-	_frame_stage()
-	_setup = MatchSetup.new(self, selected_mode)
-	_setup.cancelled.connect(_leave_match_setup)
-	_setup.strategy_started.connect(_on_strategy_started)
-	_setup.launched.connect(_launch_match)
-	add_child(_setup)
-
-
-func _leave_match_setup() -> void:
-	_setup.queue_free()
-	_setup = null
-	_sidebar.visible = true
-	_top_bar.visible = true
-	show_screen(Screen.HOME)
-
-
-func _on_strategy_started(hero_key: String) -> void:
-	_select_hero(hero_key)
-	_setup_shows_hero = true
-	_frame_stage()
-
-
-func _launch_match() -> void:
-	selected_hero = Game.chosen_hero
+	Game.pregame = true
+	_finder.visible = false
 	_show_loading()
 	for i in 2:
 		await get_tree().process_frame
@@ -356,44 +289,6 @@ func _build_stage() -> void:
 	spin.tween_property(_stage_pivot, "rotation:y", -0.35, 4.0).set_trans(Tween.TRANS_SINE)
 
 
-## Искры, медленно поднимающиеся вокруг подиума.
-func _make_embers() -> GPUParticles3D:
-	var particles := GPUParticles3D.new()
-	particles.amount = 70
-	particles.lifetime = 7.0
-	particles.preprocess = 7.0
-	particles.position = Vector3(0.0, -0.2, 0.5)
-	var process := ParticleProcessMaterial.new()
-	process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	process.emission_box_extents = Vector3(4.0, 0.2, 2.5)
-	process.direction = Vector3(0.0, 1.0, 0.0)
-	process.spread = 25.0
-	process.initial_velocity_min = 0.15
-	process.initial_velocity_max = 0.45
-	process.gravity = Vector3(0.05, 0.05, 0.0)
-	process.scale_min = 0.5
-	process.scale_max = 1.2
-	var fade := Gradient.new()
-	fade.set_color(0, Color(1.0, 0.6, 0.25, 0.0))
-	fade.set_color(1, Color(1.0, 0.4, 0.1, 0.0))
-	fade.add_point(0.2, Color(1.0, 0.7, 0.3, 1.0))
-	var fade_texture := GradientTexture1D.new()
-	fade_texture.gradient = fade
-	process.color_ramp = fade_texture
-	particles.process_material = process
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.04, 0.04)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.vertex_color_use_as_albedo = true
-	material.albedo_color = Color(1.0, 0.8, 0.5) * 2.0
-	quad.material = material
-	particles.draw_pass_1 = quad
-	return particles
-
-
 func _show_on_stage(key: String) -> void:
 	if _stage_hero != null:
 		_stage_hero.queue_free()
@@ -403,40 +298,6 @@ func _show_on_stage(key: String) -> void:
 	_stage_hero.scale = target_scale * 0.85
 	create_tween().tween_property(_stage_hero, "scale", target_scale, 0.35) \
 		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-
-## Герой-«манекен»: только внешний вид, логика выключена. Подгоняется по росту.
-func _spawn_display_hero(key: String, parent: Node) -> Hero:
-	var hero: Hero = Game.HEROES[key].new()
-	hero.process_mode = Node.PROCESS_MODE_DISABLED
-	parent.add_child(hero)
-	hero.remove_from_group("units")
-	hero.remove_from_group("heroes")
-	var bounds := _visual_bounds(hero)
-	# Подгоняем и по росту, и по ширине — чтобы широкая звезда не вылезала за кадр.
-	var extent := maxf(bounds.end.y, bounds.size.x * 1.15)
-	if extent > 0.01:
-		hero.scale = Vector3.ONE * (SHOWCASE_HEIGHT / extent)
-	hero.set_meta("display_height", bounds.end.y * hero.scale.y)
-	return hero
-
-
-## Габариты всех мешей узла (в его собственных координатах).
-func _visual_bounds(root: Node3D) -> AABB:
-	var result := AABB()
-	var first := true
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var node: Node = stack.pop_back()
-		stack.append_array(node.get_children())
-		var mesh_instance := node as MeshInstance3D
-		if mesh_instance == null or not mesh_instance.is_visible_in_tree() or mesh_instance.mesh == null:
-			continue
-		var relative := root.global_transform.affine_inverse() * mesh_instance.global_transform
-		var box := relative * mesh_instance.mesh.get_aabb()
-		result = box if first else result.merge(box)
-		first = false
-	return result
 
 
 func _build_vignette() -> void:
@@ -525,7 +386,7 @@ func _build_home() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
 	card.add_child(column)
-	column.add_child(_label("МАТЧ ПРОТИВ БОТА", 22, COLOR_GOLD, _title_font))
+	column.add_child(_label("МАТЧ", 22, COLOR_GOLD, _title_font))
 	column.add_child(_separator())
 	_home_description = _wrapped("", 15, COLOR_TEXT)
 	column.add_child(_home_description)
@@ -536,11 +397,6 @@ func _build_home() -> void:
 	_controls_grid.add_theme_constant_override("v_separation", 4)
 	column.add_child(_controls_grid)
 	_fill_controls()
-
-	var home_play := _play_button(start_match_setup, "ИГРАТЬ", "")
-	_home_play_sub = home_play.get_node("Sub") as Label
-	_home.add_child(home_play)
-	_build_mode_picker()
 
 
 ## Список управления с клавишами из настроек.
@@ -709,89 +565,18 @@ func _build_hero_detail() -> void:
 # Режим матча: 1 на 1 / 2 на 2
 # =====================================================================================
 
-## Переключатель режима над кнопкой «ИГРАТЬ» на главной.
-func _build_mode_picker() -> void:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 12))
-	# Нижний край — над кнопкой «Играть».
-	_place(panel, Control.PRESET_BOTTOM_RIGHT, Rect2(-420.0, -146.0, 380.0, 0.0))
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_home.add_child(panel)
-	var modes := HBoxContainer.new()
-	modes.add_theme_constant_override("separation", 6)
-	modes.add_child(_label("РЕЖИМ", 13, COLOR_DIM, _title_font))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	modes.add_child(spacer)
-	for entry in [[Game.MODE_1V1, "1 НА 1"], [Game.MODE_2V2, "2 НА 2"]]:
-		var button := _flat_button(entry[1], 18)
-		button.custom_minimum_size = Vector2(96.0, 32.0)
-		var mode: String = entry[0]
-		button.pressed.connect(func() -> void: _set_mode(mode))
-		modes.add_child(button)
-		_mode_buttons[mode] = button
-	panel.add_child(modes)
-
-
 func _set_mode(mode: String) -> void:
 	selected_mode = Game.MODE_2V2 if mode == Game.MODE_2V2 else Game.MODE_1V1
 	var two := selected_mode == Game.MODE_2V2
-	for key in _mode_buttons:
-		var button: Button = _mode_buttons[key]
-		var active: bool = key == selected_mode
-		button.add_theme_color_override("font_color", COLOR_GOLD if active else COLOR_DIM)
-		button.add_theme_stylebox_override("normal", _box(Color(0.86, 0.74, 0.48, 0.16) if active else Color(0, 0, 0, 0),
-			COLOR_GOLD_DIM if active else Color(0, 0, 0, 0)))
-	if _home_play_sub != null:
-		_home_play_sub.text = "2 на 2 · с ботом-союзником" if two else "1 на 1 · против бота"
+	if _finder != null:
+		_finder.refresh()
 	if _home_description != null:
-		_home_description.text = ("Двое на двое: вы и бот-союзник против двух ботов. " if two \
-			else "Один на один на центральной линии. ") \
+		var bots := MatchFinder.vs_bots
+		var who := ("Двое на двое: вы и бот-союзник против двух ботов. " if bots else "Двое на двое с союзником. ") \
+			if two else ("Один на один против бота на центральной линии. " if bots else "Один на один на центральной линии. ")
+		_home_description.text = who \
 			+ "Выберите героя, купите стартовые предметы, добивайте крипов ради золота и опыта " \
 			+ "и разрушьте вражеский трон."
-
-
-func _make_portrait(key: String) -> void:
-	var viewport := SubViewport.new()
-	viewport.size = PORTRAIT_SIZE
-	viewport.own_world_3d = true
-	viewport.msaa_3d = Viewport.MSAA_4X
-	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(viewport)
-
-	var hero := _spawn_display_hero(key, viewport)
-	_heroes[key] = hero
-	var height: float = hero.get_meta("display_height", SHOWCASE_HEIGHT)
-
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = (ATTRIBUTE_COLORS[hero.primary_attribute] as Color).darkened(0.82)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.6, 0.58, 0.55)
-	environment.ambient_light_energy = 0.5
-	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	var world_environment := WorldEnvironment.new()
-	world_environment.environment = environment
-	viewport.add_child(world_environment)
-
-	var light := DirectionalLight3D.new()
-	light.light_energy = 1.3
-	light.rotation_degrees = Vector3(-35.0, 160.0, 0.0)
-	viewport.add_child(light)
-	var rim := OmniLight3D.new()
-	rim.position = Vector3(0.8, height * 0.9, 1.0)
-	rim.light_color = ATTRIBUTE_COLORS[hero.primary_attribute]
-	rim.light_energy = 1.5
-	viewport.add_child(rim)
-
-	# Кадр — верхняя часть фигуры, чуть сбоку.
-	var camera := Camera3D.new()
-	camera.fov = 30.0
-	var focus := Vector3(0.0, height * 0.74, 0.0)
-	camera.position = focus + Vector3(0.45, 0.1, -height * 1.2)
-	viewport.add_child(camera)
-	camera.look_at(focus)
-	_portraits[key] = viewport.get_texture()
 
 
 func _make_tile(key: String) -> Button:
@@ -831,41 +616,6 @@ func _make_locked_tile() -> Control:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tile.add_child(label)
 	return tile
-
-
-func _style_tile(tile: Button, selected: bool) -> void:
-	var edge := COLOR_GOLD if selected else Color(0.2, 0.2, 0.2)
-	var normal := _box(Color(0, 0, 0, 0), edge, 0)
-	normal.set_border_width_all(3 if selected else 1)
-	var hover := _box(Color(1, 1, 1, 0.06), COLOR_GOLD if selected else COLOR_GOLD_DIM, 0)
-	hover.set_border_width_all(3 if selected else 2)
-	# Рамка рисуется поверх портрета: используем её как «стиль фокуса».
-	tile.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	tile.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
-	tile.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
-	var frame := tile.get_node_or_null("Frame") as Panel
-	if frame == null:
-		frame = Panel.new()
-		frame.name = "Frame"
-		frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tile.add_child(frame)
-		tile.mouse_entered.connect(_set_tile_hover.bind(tile, true))
-		tile.mouse_exited.connect(_set_tile_hover.bind(tile, false))
-	frame.set_meta("normal", normal)
-	frame.set_meta("hover_style", hover)
-	_refresh_frame(tile)
-
-
-func _set_tile_hover(tile: Button, hovered: bool) -> void:
-	tile.get_node("Frame").set_meta("hover", hovered)
-	_refresh_frame(tile)
-
-
-func _refresh_frame(tile: Button) -> void:
-	var frame := tile.get_node("Frame") as Panel
-	var hovered: bool = frame.get_meta("hover", false)
-	frame.add_theme_stylebox_override("panel", frame.get_meta("hover_style" if hovered else "normal"))
 
 
 func _fill_info(key: String) -> void:
@@ -1041,7 +791,7 @@ func _show_loading() -> void:
 	var heading := _label("ЗАГРУЗКА", 34, COLOR_GOLD, _title_font)
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(heading)
-	var hero_line := _label("Ваш герой: " + _heroes[selected_hero].unit_name, 18, COLOR_TEXT)
+	var hero_line := _label("Подключение к матчу · " + MatchFinder.describe(selected_mode, MatchFinder.vs_bots), 18, COLOR_TEXT)
 	hero_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(hero_line)
 	var tip := _label("Совет: добивайте своих крипов (ПКМ), чтобы враг не получил опыт.", 14, COLOR_DIM)
@@ -1053,118 +803,6 @@ func _show_loading() -> void:
 # Элементы оформления
 # =====================================================================================
 
-func _play_button(on_press: Callable, text: String, subtitle: String) -> Button:
-	var button := Button.new()
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(380.0, 96.0)
-	_place(button, Control.PRESET_BOTTOM_RIGHT, Rect2(-420.0, -132.0, 380.0, 96.0))
-	var normal := _box(COLOR_PLAY, COLOR_PLAY_EDGE, 0)
-	normal.set_border_width_all(2)
-	normal.shadow_color = Color(0.2, 0.6, 0.2, 0.35)
-	normal.shadow_size = 14
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = COLOR_PLAY_HOVER
-	hover.shadow_size = 22
-	var pressed := normal.duplicate() as StyleBoxFlat
-	pressed.bg_color = COLOR_PLAY.darkened(0.2)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", pressed)
-	button.pressed.connect(on_press)
-
-	var title := _label(text, 36, Color(0.95, 1.0, 0.92), _title_font)
-	title.set_anchors_preset(Control.PRESET_FULL_RECT)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.offset_bottom = -14.0
-	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(title)
-	var sub := _label(subtitle, 13, Color(0.75, 0.92, 0.72))
-	sub.name = "Sub"
-	sub.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	sub.offset_top = -30.0
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(sub)
-	return button
-
-
-## Привязать к углу/краю экрана и задать прямоугольник относительно точки привязки.
-func _place(control: Control, preset: Control.LayoutPreset, rect: Rect2) -> void:
-	control.set_anchors_preset(preset)
-	control.offset_left = rect.position.x
-	control.offset_top = rect.position.y
-	control.offset_right = rect.end.x
-	control.offset_bottom = rect.end.y
-
-
-func _flat_button(text: String, font_size: int) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.flat = true
-	button.focus_mode = Control.FOCUS_NONE
-	button.add_theme_font_override("font", _title_font)
-	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", COLOR_DIM)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", COLOR_GOLD)
-	return button
-
-
-func _label(text: String, font_size: int, color: Color, font: Font = null) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
-	label.add_theme_constant_override("shadow_offset_y", 1)
-	if font != null:
-		label.add_theme_font_override("font", font)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return label
-
-
-func _wrapped(text: String, font_size: int, color: Color) -> Label:
-	var label := _label(text, font_size, color)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = 340.0
-	return label
-
-
-func _separator() -> Control:
-	var line := ColorRect.new()
-	line.color = COLOR_PANEL_EDGE
-	line.custom_minimum_size = Vector2(0.0, 1.0)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return line
-
-
-func _attribute_dot(attribute: int, diameter: float) -> Control:
-	var dot := AttributeDot.new()
-	dot.color = ATTRIBUTE_COLORS[attribute]
-	dot.custom_minimum_size = Vector2(diameter, diameter)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return dot
-
-
-func _box(color: Color, edge: Color, padding := 0) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = edge
-	style.set_border_width_all(1)
-	style.set_content_margin_all(padding)
-	return style
-
-
-static func _material(color: Color, roughness: float, emission := Color.BLACK) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = roughness
-	if emission != Color.BLACK:
-		material.emission_enabled = true
-		material.emission = emission
-	return material
-
 
 func _exit_tree() -> void:
 	# Экземпляры для портретов — это узлы; они уйдут вместе со сценой.
@@ -1172,15 +810,6 @@ func _exit_tree() -> void:
 
 
 # --- Маленькие рисованные элементы ---------------------------------------------------
-
-## Кружок цвета атрибута.
-class AttributeDot extends Control:
-	var color := Color.WHITE
-
-	func _draw() -> void:
-		var radius := minf(size.x, size.y) * 0.5
-		draw_circle(size * 0.5, radius, color.darkened(0.4))
-		draw_circle(size * 0.5, radius * 0.7, color)
 
 
 ## Значок способности: цвет способности, символ по типу цели, клавиша и рамка ульты.
@@ -1199,7 +828,7 @@ class AbilityIcon extends Control:
 			draw_texture_rect(ability.icon, rect, false)
 		else:
 			_draw_placeholder(rect)
-		var edge := MainMenu.COLOR_GOLD if ability.is_ultimate else Color(0.35, 0.33, 0.3)
+		var edge := MenuKit.COLOR_GOLD if ability.is_ultimate else Color(0.35, 0.33, 0.3)
 		draw_rect(rect, edge, false, 2.0)
 		if not hotkey.is_empty():
 			var font := UiFonts.bold()

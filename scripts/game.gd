@@ -2,6 +2,8 @@ class_name Game
 extends Node3D
 ## Корень игры: собирает окружение (небо, свет, туман), карту и дальше —
 ## юнитов, игрока и интерфейс.
+## Матч, принятый в меню (Game.pregame), начинается с подготовки поверх карты: выбор
+## героя и стратегия (Pregame). Часы стоят, пока героев нет.
 ##
 ## Отладочные параметры командной строки (после «--»):
 ##   --screenshot=<путь.png>  сделать скриншот, когда карта готова, и выйти
@@ -32,6 +34,9 @@ static var chosen_enemies: Array = []
 ## Стартовый закуп со стадии стратегии (ид предметов по порядку): покупается герою игрока
 ## на старте матча из его стартового золота.
 static var chosen_items: Array = []
+## Матч принят в меню: перед игрой — выбор героя и стратегия поверх карты (Pregame).
+## Флаг одноразовый: игра сбрасывает его, когда начинает подготовку.
+static var pregame := false
 
 const MODE_1V1 := "1v1"
 const MODE_2V2 := "2v2"
@@ -84,6 +89,8 @@ var screen_fx: ScreenFx = null
 var fog: FogOfWar = null
 
 var _args := {}
+## Идёт подготовка (Pregame): часы матча стоят, героев ещё нет, интерфейс скрыт.
+var in_pregame := false
 var _match_intro_player: AudioStreamPlayer = null
 
 
@@ -162,7 +169,7 @@ func _on_core_destroyed(loser: Unit.Team) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if is_map_ready and not is_game_over:
+	if is_map_ready and not is_game_over and not in_pregame:
 		var before := match_time
 		match_time += delta
 		if before < 0.0 and match_time >= 0.0:
@@ -213,6 +220,39 @@ func _on_navigation_baked() -> void:
 	creep_spawner.name = "CreepSpawner"
 	add_child(creep_spawner)
 	creep_spawner.setup(units_root)
+	if pregame and not _args.has("hero"):
+		pregame = false
+		_start_pregame()
+	else:
+		_begin_match()
+
+
+## Подготовка поверх карты: выбор героя → стратегия → представление сторон (Pregame).
+## Камера смотрит на свою базу и не двигается; интерфейс матча скрыт до появления героев.
+func _start_pregame() -> void:
+	in_pregame = true
+	hud_layer.visible = false
+	camera_rig.edge_pan_enabled = false
+	camera_rig.process_mode = Node.PROCESS_MODE_DISABLED
+	screen_fx.reveal()
+	var layer := CanvasLayer.new()
+	layer.name = "PregameLayer"
+	layer.layer = 10
+	add_child(layer)
+	var pregame_ui := Pregame.new(chosen_mode)
+	pregame_ui.name = "Pregame"
+	layer.add_child(pregame_ui)
+	pregame_ui.finished.connect(func() -> void:
+		in_pregame = false
+		hud_layer.visible = true
+		camera_rig.process_mode = Node.PROCESS_MODE_INHERIT
+		camera_rig.edge_pan_enabled = true
+		_begin_match()
+		pregame_ui.fade_out(layer))
+
+
+## Герои на карте (составы — из Game.chosen_* или аргументов), туман, звук — матч пошёл.
+func _begin_match() -> void:
 	_spawn_heroes()
 	if not _args.has("no-fog"):
 		fog = FogOfWar.new()

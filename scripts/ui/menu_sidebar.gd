@@ -37,7 +37,7 @@ func _init(p_menu: MainMenu) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	offset_right = WIDTH
-	var style := menu._box(Color(0.025, 0.03, 0.035, 0.96), MainMenu.COLOR_PANEL_EDGE, 0)
+	var style := menu._box(Color(0.025, 0.03, 0.035, 0.96), MenuKit.COLOR_PANEL_EDGE, 0)
 	style.border_width_left = 0
 	style.border_width_top = 0
 	style.border_width_bottom = 0
@@ -69,7 +69,7 @@ func _build_profile() -> Control:
 
 	_avatar = Avatar.new()
 	_avatar.custom_minimum_size = Vector2(AVATAR_SIZE, AVATAR_SIZE)
-	_avatar.ring = MainMenu.COLOR_GOLD
+	_avatar.ring = MenuKit.COLOR_GOLD
 	_avatar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_avatar.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_avatar.tooltip_text = "Сменить аватарку"
@@ -88,7 +88,7 @@ func _build_profile() -> Control:
 	_name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_name_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name_button.clip_text = true
-	_name_button.add_theme_color_override("font_color", MainMenu.COLOR_TEXT)
+	_name_button.add_theme_color_override("font_color", MenuKit.COLOR_TEXT)
 	_name_button.tooltip_text = "Сменить ник"
 	_name_button.pressed.connect(_start_rename)
 	names.add_child(_name_button)
@@ -155,11 +155,11 @@ func _build_friends() -> Control:
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	var head := HBoxContainer.new()
-	head.add_child(menu._label("ДРУЗЬЯ", 16, MainMenu.COLOR_GOLD, menu._title_font))
+	head.add_child(menu._label("ДРУЗЬЯ", 16, MenuKit.COLOR_GOLD, menu._title_font))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
-	_friends_header = menu._label("", 13, MainMenu.COLOR_DIM)
+	_friends_header = menu._label("", 13, MenuKit.COLOR_DIM)
 	head.add_child(_friends_header)
 	column.add_child(head)
 
@@ -230,7 +230,7 @@ func _refresh_friends() -> void:
 		_friends_box.add_child(_make_friend_row(nickname))
 	_friends_header.text = "%d / %d в сети" % [online, sorted.size()]
 	if sorted.is_empty():
-		var empty := menu._wrapped("Пока никого. Добавьте друга по нику.", 13, MainMenu.COLOR_DIM)
+		var empty := menu._wrapped("Пока никого. Добавьте друга по нику.", 13, MenuKit.COLOR_DIM)
 		empty.custom_minimum_size.x = WIDTH - 40.0
 		_friends_box.add_child(empty)
 
@@ -261,7 +261,7 @@ func _make_friend_row(nickname: String) -> Control:
 	text.add_theme_constant_override("separation", 0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name_label := menu._label(nickname, 15,
-		MainMenu.COLOR_TEXT if status != Status.OFFLINE else MainMenu.COLOR_DIM)
+		MenuKit.COLOR_TEXT if status != Status.OFFLINE else MenuKit.COLOR_DIM)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.add_child(name_label)
@@ -278,7 +278,7 @@ func _make_friend_row(nickname: String) -> Control:
 	# Подсветка строки и крестик — только под мышью.
 	row.mouse_entered.connect(func() -> void:
 		row.add_theme_stylebox_override("panel", hover)
-		remove.add_theme_color_override("font_color", MainMenu.COLOR_DIM))
+		remove.add_theme_color_override("font_color", MenuKit.COLOR_DIM))
 	row.mouse_exited.connect(func() -> void:
 		if not row.get_global_rect().has_point(row.get_global_mouse_position()):
 			row.add_theme_stylebox_override("panel", normal)
@@ -310,7 +310,7 @@ func _status_text(nickname: String, status: Status) -> String:
 func _status_line(status: Status, text: String, font_size: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	var dot := MainMenu.AttributeDot.new()
+	var dot := MenuKit.AttributeDot.new()
 	dot.color = STATUS_COLORS[status]
 	dot.custom_minimum_size = Vector2(9, 9)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -323,9 +323,9 @@ func _line_edit(placeholder: String) -> LineEdit:
 	var edit := LineEdit.new()
 	edit.placeholder_text = placeholder
 	edit.add_theme_font_size_override("font_size", 15)
-	edit.add_theme_color_override("font_color", MainMenu.COLOR_TEXT)
-	edit.add_theme_stylebox_override("normal", menu._box(Color(0, 0, 0, 0.5), MainMenu.COLOR_GOLD_DIM, 6))
-	edit.add_theme_stylebox_override("focus", menu._box(Color(0, 0, 0, 0), MainMenu.COLOR_GOLD, 6))
+	edit.add_theme_color_override("font_color", MenuKit.COLOR_TEXT)
+	edit.add_theme_stylebox_override("normal", menu._box(Color(0, 0, 0, 0.5), MenuKit.COLOR_GOLD_DIM, 6))
+	edit.add_theme_stylebox_override("focus", menu._box(Color(0, 0, 0, 0), MenuKit.COLOR_GOLD, 6))
 	return edit
 
 

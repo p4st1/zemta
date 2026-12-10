@@ -14,7 +14,7 @@ const COLUMNS := 3
 const BAG_SLOT := Vector2(64.0, 64.0)
 const COLOR_COIN := Color(1.0, 0.82, 0.3)
 
-var menu: MainMenu
+var menu: MenuKit
 var hero_key := ""
 var gold := Hero.STARTING_GOLD
 
@@ -28,13 +28,13 @@ var _gold_label: Label = null
 var _detail_label: Label = null
 
 
-func _init(p_menu: MainMenu, p_hero_key: String) -> void:
+func _init(p_menu: MenuKit, p_hero_key: String) -> void:
 	menu = p_menu
 	hero_key = p_hero_key
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", menu._box(MainMenu.COLOR_PANEL, MainMenu.COLOR_PANEL_EDGE, 20))
+	add_theme_stylebox_override("panel", menu._box(MenuKit.COLOR_PANEL, MenuKit.COLOR_PANEL_EDGE, 20))
 	_catalog = Item.catalog()
 	_bag.resize(Hero.INVENTORY_SIZE)
 	var scroll := TeleportScroll.new()
@@ -46,11 +46,11 @@ func _ready() -> void:
 
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
-	head.add_child(menu._label("СТАРТОВЫЙ ЗАКУП", 22, MainMenu.COLOR_GOLD, menu._title_font))
+	head.add_child(menu._label("СТАРТОВЫЙ ЗАКУП", 22, MenuKit.COLOR_GOLD, menu._title_font))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
-	var coin := MainMenu.AttributeDot.new()
+	var coin := MenuKit.AttributeDot.new()
 	coin.color = COLOR_COIN
 	coin.custom_minimum_size = Vector2(16.0, 16.0)
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -67,8 +67,8 @@ func _ready() -> void:
 
 	column.add_child(menu._separator())
 	var bag_head := HBoxContainer.new()
-	bag_head.add_child(menu._label("СУМКА", 15, MainMenu.COLOR_GOLD_DIM, menu._title_font))
-	var bag_hint := menu._label("клик по слоту — продать", 12, MainMenu.COLOR_DIM)
+	bag_head.add_child(menu._label("СУМКА", 15, MenuKit.COLOR_GOLD_DIM, menu._title_font))
+	var bag_hint := menu._label("клик по слоту — продать", 12, MenuKit.COLOR_DIM)
 	bag_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bag_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bag_head.add_child(bag_hint)
@@ -84,7 +84,7 @@ func _ready() -> void:
 		bag_row.add_child(view)
 		_bag_views.append(view)
 
-	_detail_label = menu._label("", 13, MainMenu.COLOR_DIM)
+	_detail_label = menu._label("", 13, MenuKit.COLOR_DIM)
 	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_label.custom_minimum_size = Vector2(0.0, 40.0)
 	column.add_child(_detail_label)
@@ -104,7 +104,7 @@ func purchases() -> Array:
 func _add_section(parent: Control, title: String, items: Array) -> void:
 	if items.is_empty():
 		return
-	parent.add_child(menu._label(title, 15, MainMenu.COLOR_GOLD_DIM, menu._title_font))
+	parent.add_child(menu._label(title, 15, MenuKit.COLOR_GOLD_DIM, menu._title_font))
 	var grid := GridContainer.new()
 	grid.columns = COLUMNS
 	grid.add_theme_constant_override("h_separation", 8)
@@ -122,7 +122,7 @@ func _make_card(item: Item) -> Button:
 	card.pressed.connect(_buy.bind(item.id))
 	card.mouse_entered.connect(func() -> void: _describe(item))
 	var normal := menu._box(Color(1, 1, 1, 0.025), Color(0.2, 0.2, 0.2))
-	var hover := menu._box(Color(1, 1, 1, 0.09), MainMenu.COLOR_GOLD_DIM)
+	var hover := menu._box(Color(1, 1, 1, 0.09), MenuKit.COLOR_GOLD_DIM)
 	card.add_theme_stylebox_override("normal", normal)
 	card.add_theme_stylebox_override("hover", hover)
 	card.add_theme_stylebox_override("pressed", hover)
@@ -145,7 +145,7 @@ func _make_card(item: Item) -> Button:
 	text.add_theme_constant_override("separation", 0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var name_label := menu._label(item.display_name, 14, MainMenu.COLOR_TEXT)
+	var name_label := menu._label(item.display_name, 14, MenuKit.COLOR_TEXT)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.add_child(name_label)
@@ -215,7 +215,7 @@ func _describe(item: Item) -> void:
 	if not item.description.is_empty():
 		text += " — " + item.description
 	_detail_label.text = text
-	_detail_label.add_theme_color_override("font_color", MainMenu.COLOR_DIM)
+	_detail_label.add_theme_color_override("font_color", MenuKit.COLOR_DIM)
 
 
 func _describe_slot(index: int) -> void:
@@ -226,7 +226,7 @@ func _describe_slot(index: int) -> void:
 		_detail_label.text = "%s — продать за %d" % [slot["item"].display_name, slot["item"].price * slot["bought"]]
 	else:
 		_detail_label.text = "%s — есть у героя с начала матча" % slot["item"].display_name
-	_detail_label.add_theme_color_override("font_color", MainMenu.COLOR_DIM)
+	_detail_label.add_theme_color_override("font_color", MenuKit.COLOR_DIM)
 
 
 func _flash(text: String) -> void:
@@ -260,6 +260,6 @@ class BagSlot extends Control:
 			item.draw_icon(self, rect.grow(-3.0))
 			if item.is_consumable:
 				HeroHud._draw_count(self, UiFonts.numbers(), rect.grow(-3.0), charges, 12)
-		var edge := MainMenu.COLOR_GOLD_DIM if hovered and sellable else Color(0.3, 0.28, 0.25)
+		var edge := MenuKit.COLOR_GOLD_DIM if hovered and sellable else Color(0.3, 0.28, 0.25)
 		draw_rect(rect, edge, false, 1.0)
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if sellable else Control.CURSOR_ARROW

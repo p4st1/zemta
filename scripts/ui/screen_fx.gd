@@ -7,6 +7,7 @@ extends Node
 ##
 ## Использование: var fx := ScreenFx.new(); add_child(fx); fx.setup(hud_layer) — экран сразу чёрный;
 ##                когда карта и герои готовы — fx.start(player_hero): проявление и слежка за смертью.
+##                Подготовка (Pregame) идёт до героев — тогда сначала fx.reveal(), позже start.
 
 ## Сколько длится проявление из чёрного.
 const FADE_IN_TIME := 1.6
@@ -25,6 +26,7 @@ var death_amount := 0.0
 var _black: ColorRect = null
 var _death: ColorRect = null
 var _death_tween: Tween = null
+var _revealing := false
 
 
 func setup(hud_layer: CanvasLayer) -> void:
@@ -62,8 +64,14 @@ func start(p_hero: Hero, instant := false) -> void:
 	if hero != null:
 		hero.died.connect(_on_hero_died)
 		hero.respawned.connect(_on_hero_respawned)
-	if not is_instance_valid(_black):
+	reveal(instant)
+
+
+## Проявление из чёрного (один раз; повторный вызов ничего не делает).
+func reveal(instant := false) -> void:
+	if not is_instance_valid(_black) or _revealing:
 		return
+	_revealing = true
 	var top := _black.get_parent()
 	if instant:
 		top.queue_free()

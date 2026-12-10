@@ -45,8 +45,8 @@ func _ready() -> void:
 	area.add_child(column)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
-	head.add_child(menu._label("ПРЕДМЕТЫ", 30, MainMenu.COLOR_GOLD, menu._title_font))
-	var count := menu._label("%d в магазине" % _catalog.size(), 15, MainMenu.COLOR_DIM)
+	head.add_child(menu._label("ПРЕДМЕТЫ", 30, MenuKit.COLOR_GOLD, menu._title_font))
+	var count := menu._label("%d в магазине" % _catalog.size(), 15, MenuKit.COLOR_DIM)
 	count.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(count)
 	column.add_child(head)
@@ -56,7 +56,7 @@ func _ready() -> void:
 	column.add_child(row)
 
 	var grid_panel := PanelContainer.new()
-	grid_panel.add_theme_stylebox_override("panel", menu._box(MainMenu.COLOR_PANEL, MainMenu.COLOR_PANEL_EDGE, 18))
+	grid_panel.add_theme_stylebox_override("panel", menu._box(MenuKit.COLOR_PANEL, MenuKit.COLOR_PANEL_EDGE, 18))
 	row.add_child(grid_panel)
 	var sections := VBoxContainer.new()
 	sections.add_theme_constant_override("separation", 12)
@@ -67,7 +67,7 @@ func _ready() -> void:
 	_add_section(sections, "СНАРЯЖЕНИЕ", gear)
 
 	var detail_panel := PanelContainer.new()
-	detail_panel.add_theme_stylebox_override("panel", menu._box(MainMenu.COLOR_PANEL, MainMenu.COLOR_PANEL_EDGE, 22))
+	detail_panel.add_theme_stylebox_override("panel", menu._box(MenuKit.COLOR_PANEL, MenuKit.COLOR_PANEL_EDGE, 22))
 	detail_panel.custom_minimum_size = Vector2(DETAIL_WIDTH, 0.0)
 	row.add_child(detail_panel)
 	_detail = VBoxContainer.new()
@@ -83,7 +83,7 @@ func _add_section(parent: Control, title: String, items: Array) -> void:
 		return
 	if parent.get_child_count() > 0:
 		parent.add_child(menu._separator())
-	parent.add_child(menu._label(title, 15, MainMenu.COLOR_GOLD_DIM, menu._title_font))
+	parent.add_child(menu._label(title, 15, MenuKit.COLOR_GOLD_DIM, menu._title_font))
 	var grid := GridContainer.new()
 	grid.columns = COLUMNS
 	grid.add_theme_constant_override("h_separation", 8)
@@ -117,7 +117,7 @@ func _make_card(item: Item) -> Button:
 	text.add_theme_constant_override("separation", 2)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var name_label := menu._label(item.display_name, 15, MainMenu.COLOR_TEXT)
+	var name_label := menu._label(item.display_name, 15, MenuKit.COLOR_TEXT)
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.add_child(name_label)
@@ -131,12 +131,12 @@ func _make_card(item: Item) -> Button:
 
 func _style_card(card: Button, selected: bool) -> void:
 	var normal := menu._box(Color(1, 1, 1, 0.07) if selected else Color(1, 1, 1, 0.025),
-		MainMenu.COLOR_GOLD if selected else Color(0.2, 0.2, 0.2))
+		MenuKit.COLOR_GOLD if selected else Color(0.2, 0.2, 0.2))
 	normal.set_border_width_all(2 if selected else 1)
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.bg_color = Color(1, 1, 1, 0.09)
 	if not selected:
-		hover.border_color = MainMenu.COLOR_GOLD_DIM
+		hover.border_color = MenuKit.COLOR_GOLD_DIM
 	card.add_theme_stylebox_override("normal", normal)
 	card.add_theme_stylebox_override("hover", hover)
 	card.add_theme_stylebox_override("pressed", hover)
@@ -167,16 +167,16 @@ func _fill_detail(item: Item) -> void:
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
 	title.add_theme_constant_override("separation", 6)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var name_label := menu._label(item.display_name.to_upper(), 24, MainMenu.COLOR_TEXT, menu._title_font)
+	var name_label := menu._label(item.display_name.to_upper(), 24, MenuKit.COLOR_TEXT, menu._title_font)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.add_child(name_label)
 	title.add_child(_price(item.price, 20))
-	title.add_child(menu._label(_kind_text(item), 13, MainMenu.COLOR_DIM))
+	title.add_child(menu._label(_kind_text(item), 13, MenuKit.COLOR_DIM))
 	head.add_child(title)
 	_detail.add_child(head)
 	_detail.add_child(menu._separator())
 
-	var description := menu._wrapped(item.get_description(), 16, MainMenu.COLOR_TEXT)
+	var description := menu._wrapped(item.get_description(), 16, MenuKit.COLOR_TEXT)
 	description.custom_minimum_size.x = DETAIL_WIDTH - 44.0
 	_detail.add_child(description)
 
@@ -207,13 +207,13 @@ func _price(amount: int, font_size: int) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var coin := MainMenu.AttributeDot.new()
+	var coin := MenuKit.AttributeDot.new()
 	coin.color = Color(1.0, 0.82, 0.3)
 	coin.custom_minimum_size = Vector2(font_size * 0.7, font_size * 0.7)
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(coin)
-	row.add_child(menu._label(str(amount), font_size, MainMenu.COLOR_GOLD))
+	row.add_child(menu._label(str(amount), font_size, MenuKit.COLOR_GOLD))
 	return row
 
 

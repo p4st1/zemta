@@ -1,39 +1,36 @@
 class_name MatchSetup
 extends Control
-## Стадии перед матчем, поверх главного меню:
+## Стадии перед матчем — уже в игре, поверх карты (хозяин — Pregame):
 ##
-##   (поиск игры — пока пропускаем: матч с ботами «находится» сразу)
-##   ВЫБОР ГЕРОЯ — сетка героев и таймер. Боты выбирают сами в случайные моменты;
-##                 игрок выбирает героя и жмёт «ВЫБРАТЬ». Кончилось время — берётся
+##   (поиск и подтверждение матча — до этого, в MatchFinder)
+##   ВЫБОР ГЕРОЯ — сетка героев и таймер. Игрок выбирает героя и жмёт «ВЫБРАТЬ» —
+##                 боты сразу же разбирают остальных. Кончилось время — берётся
 ##                 отмеченный герой (или случайный). Занятых героев взять нельзя.
 ##   СТРАТЕГИЯ   — свой герой на подиуме, стартовый закуп (StrategyShop) и таймер.
 ##                 «В БОЙ» или конец таймера — представление сторон.
 ##   ПРЕДСТАВЛЕНИЕ — экран темнеет, выходят силы Зари, затем силы Мглы (TeamIntro);
-##                 потом загрузка матча.
+##                 потом начинается матч.
 ##
 ## Сверху всё время — составы команд: Заря слева (игрок первый), Мгла справа.
-## Меню слушает сигналы: cancelled — вернуться на главную, strategy_started — поставить
-## героя на подиум, launched — грузить матч (Game.chosen_* уже заполнены).
+## Хозяин слушает сигналы: strategy_started — показать выбранного героя, launched —
+## ставить героев и начинать матч (Game.chosen_* уже заполнены).
 
-signal cancelled
 signal strategy_started(hero_key: String)
 signal launched
 
-enum Stage { SEARCH, PICK, STRATEGY, INTRO, DONE }
+enum Stage { PICK, STRATEGY, INTRO, DONE }
 
 const PICK_TIME := 30.0
 const STRATEGY_TIME := 30.0
-## Боты выбирают в случайный момент из этого окна (сек от начала выбора).
-const BOT_PICK_WINDOW := Vector2(2.5, 14.0)
 ## Пауза между «все выбрали» и стратегией: успеть увидеть составы.
 const PICK_DONE_PAUSE := 1.5
 const HEADER_HEIGHT := 136.0
 const SLOT_SIZE := Vector2(160.0, 90.0)
 const TIMER_WARNING := 5.0
 
-var menu: MainMenu
+var menu: MenuKit
 var mode := Game.MODE_1V1
-var stage: Stage = Stage.SEARCH
+var stage: Stage = Stage.PICK
 
 ## Составы: ключи героев, "" — ещё не выбран. dawn[0] — игрок.
 var dawn: Array = []
@@ -44,7 +41,7 @@ var locked := false
 
 var _time_left := 0.0
 var _elapsed := 0.0
-## Когда выбирает каждый бот: [команда, индекс, время].
+## Места ботов: [команда, индекс]. Выбирают сразу после игрока.
 var _bot_turns: Array = []
 var _pick_done_at := -1.0
 
@@ -56,12 +53,11 @@ var _pick_screen: Control = null
 var _tiles := {}  # ключ -> Button
 var _lock_button: Button = null
 var _random_button: Button = null
-var _leave_button: Button = null
 var _strategy_screen: Control = null
 var _shop: StrategyShop = null
 
 
-func _init(p_menu: MainMenu, p_mode: String) -> void:
+func _init(p_menu: MenuKit, p_mode: String) -> void:
 	menu = p_menu
 	mode = Game.MODE_2V2 if p_mode == Game.MODE_2V2 else Game.MODE_1V1
 
@@ -88,7 +84,6 @@ func _process(delta: float) -> void:
 	_time_left = maxf(_time_left - delta, 0.0)
 	match stage:
 		Stage.PICK:
-			_tick_bots()
 			if _time_left <= 0.0:
 				_force_picks()
 			if _pick_done_at < 0.0 and _all_picked():
@@ -105,7 +100,6 @@ func _process(delta: float) -> void:
 # --- Стадии --------------------------------------------------------------------------------
 
 func _start_pick() -> void:
-	# Поиск игры пока пропускаем: бот-матч «находится» мгновенно.
 	stage = Stage.PICK
 	_time_left = PICK_TIME
 	_elapsed = 0.0
@@ -114,9 +108,9 @@ func _start_pick() -> void:
 	# Все места, кроме игрока (dawn[0]), — боты. (Массивы не сравниваем через ==:
 	# в GDScript это сравнение по содержимому, а пустые составы одинаковы.)
 	for i in range(1, dawn.size()):
-		_bot_turns.append([dawn, i, randf_range(BOT_PICK_WINDOW.x, BOT_PICK_WINDOW.y)])
+		_bot_turns.append([dawn, i])
 	for i in dusk.size():
-		_bot_turns.append([dusk, i, randf_range(BOT_PICK_WINDOW.x, BOT_PICK_WINDOW.y)])
+		_bot_turns.append([dusk, i])
 	_refresh_all()
 
 
@@ -146,7 +140,7 @@ func _launch() -> void:
 	add_child(intro)
 
 
-## После представления — загрузка матча (её делает меню).
+## После представления — матч (героев ставит Game).
 func _on_intro_finished() -> void:
 	stage = Stage.DONE
 	launched.emit()
@@ -154,12 +148,11 @@ func _on_intro_finished() -> void:
 
 # --- Выбор героя ---------------------------------------------------------------------------
 
-func _tick_bots() -> void:
+## Игрок выбрал — боты разбирают оставшихся героев все разом.
+func _bots_pick_all() -> void:
 	for turn in _bot_turns:
-		var team: Array = turn[0]
-		var index: int = turn[1]
-		if team[index].is_empty() and _elapsed >= turn[2]:
-			_bot_pick(team, index)
+		if turn[0][turn[1]].is_empty():
+			_bot_pick(turn[0], turn[1])
 
 
 ## Бот берёт случайного свободного героя; отмеченного игроком — только если других нет.
@@ -179,13 +172,11 @@ func _force_picks() -> void:
 			var free := _free_heroes()
 			_select(free.pick_random() if not free.is_empty() else Game.HEROES.keys().pick_random())
 		_lock()
-	for turn in _bot_turns:
-		if turn[0][turn[1]].is_empty():
-			_bot_pick(turn[0], turn[1])
+	_bots_pick_all()
 
 
 func _select(key: String) -> void:
-	if locked or stage != Stage.PICK and stage != Stage.SEARCH:
+	if locked or stage != Stage.PICK:
 		return
 	if not _is_free(key):
 		return
@@ -199,6 +190,7 @@ func _lock() -> void:
 	locked = true
 	dawn[0] = selected
 	_hint_label.text = "Ждём остальных…"
+	_bots_pick_all()
 	_refresh_all()
 
 
@@ -228,7 +220,7 @@ func _build_header() -> void:
 	var bar := Panel.new()
 	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	bar.offset_bottom = HEADER_HEIGHT
-	var style := menu._box(Color(0.03, 0.035, 0.04, 0.94), MainMenu.COLOR_PANEL_EDGE)
+	var style := menu._box(Color(0.03, 0.035, 0.04, 0.94), MenuKit.COLOR_PANEL_EDGE)
 	style.border_width_left = 0
 	style.border_width_right = 0
 	style.border_width_top = 0
@@ -243,9 +235,9 @@ func _build_header() -> void:
 	center.add_theme_constant_override("separation", 0)
 	menu._place(center, Control.PRESET_CENTER_TOP, Rect2(-260.0, 8.0, 520.0, HEADER_HEIGHT - 16.0))
 	bar.add_child(center)
-	_stage_label = menu._label("", 24, MainMenu.COLOR_GOLD, menu._title_font)
-	_timer_label = menu._label("", 46, MainMenu.COLOR_TEXT, UiFonts.numbers(700))
-	_hint_label = menu._label("", 14, MainMenu.COLOR_DIM)
+	_stage_label = menu._label("", 24, MenuKit.COLOR_GOLD, menu._title_font)
+	_timer_label = menu._label("", 46, MenuKit.COLOR_TEXT, UiFonts.numbers(700))
+	_hint_label = menu._label("", 14, MenuKit.COLOR_DIM)
 	for label: Label in [_stage_label, _timer_label, _hint_label]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		center.add_child(label)
@@ -290,7 +282,7 @@ func _make_slot(slot_id: String) -> Control:
 	strip.offset_top = -22.0
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.add_child(strip)
-	var name_label := menu._label("", 13, MainMenu.COLOR_TEXT)
+	var name_label := menu._label("", 13, MenuKit.COLOR_TEXT)
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_top = -21.0
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -317,8 +309,8 @@ func _refresh_slot(slot_id: String, key: String, is_player: bool) -> void:
 	else:
 		name_label.text = "выбирает…"
 	name_label.add_theme_color_override("font_color",
-		MainMenu.COLOR_TEXT if not key.is_empty() else MainMenu.COLOR_DIM)
-	var edge := MainMenu.COLOR_GOLD if is_player else Color(0.22, 0.22, 0.22)
+		MenuKit.COLOR_TEXT if not key.is_empty() else MenuKit.COLOR_DIM)
+	var edge := MenuKit.COLOR_GOLD if is_player else Color(0.22, 0.22, 0.22)
 	var style := menu._box(Color(0.06, 0.065, 0.07, 0.95), edge)
 	style.set_border_width_all(2 if is_player else 1)
 	panel.add_theme_stylebox_override("panel", style)
@@ -329,7 +321,7 @@ func _refresh_timer() -> void:
 		return
 	_timer_label.text = str(ceili(_time_left)) if stage != Stage.DONE else ""
 	var warn := _time_left <= TIMER_WARNING and stage != Stage.DONE
-	_timer_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if warn else MainMenu.COLOR_TEXT)
+	_timer_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35) if warn else MenuKit.COLOR_TEXT)
 
 
 func _refresh_all() -> void:
@@ -374,7 +366,7 @@ func _build_pick_screen() -> void:
 	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pick_screen.add_child(area)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", menu._box(MainMenu.COLOR_PANEL, MainMenu.COLOR_PANEL_EDGE, 20))
+	panel.add_theme_stylebox_override("panel", menu._box(MenuKit.COLOR_PANEL, MenuKit.COLOR_PANEL_EDGE, 20))
 	area.add_child(panel)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 14)
@@ -395,8 +387,8 @@ func _build_pick_screen() -> void:
 		title.custom_minimum_size.x = 150.0
 		title.add_theme_constant_override("separation", 8)
 		title.add_child(menu._attribute_dot(attribute, 14.0))
-		var name_label := menu._label(MainMenu.ATTRIBUTE_NAMES[attribute], 17,
-			MainMenu.ATTRIBUTE_COLORS[attribute], menu._title_font)
+		var name_label := menu._label(MenuKit.ATTRIBUTE_NAMES[attribute], 17,
+			MenuKit.ATTRIBUTE_COLORS[attribute], menu._title_font)
 		name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		title.add_child(name_label)
 		row.add_child(title)
@@ -409,15 +401,11 @@ func _build_pick_screen() -> void:
 	menu._place(_random_button, Control.PRESET_BOTTOM_RIGHT, Rect2(-600.0, -100.0, 160.0, 36.0))
 	_random_button.pressed.connect(_pick_random)
 	_pick_screen.add_child(_random_button)
-	_leave_button = menu._flat_button("‹  ПОКИНУТЬ", 16)
-	menu._place(_leave_button, Control.PRESET_BOTTOM_LEFT, Rect2(28.0, -64.0, 160.0, 34.0))
-	_leave_button.pressed.connect(func() -> void: cancelled.emit())
-	_pick_screen.add_child(_leave_button)
 
 
 func _make_tile(key: String) -> Button:
 	var tile := Button.new()
-	tile.custom_minimum_size = MainMenu.TILE_SIZE
+	tile.custom_minimum_size = MenuKit.TILE_SIZE
 	tile.focus_mode = Control.FOCUS_NONE
 	tile.clip_contents = true
 	var picture := TextureRect.new()
@@ -433,7 +421,7 @@ func _make_tile(key: String) -> Button:
 	strip.offset_top = -24.0
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(strip)
-	var name_label := menu._label(menu.hero_name(key), 13, MainMenu.COLOR_TEXT)
+	var name_label := menu._label(menu.hero_name(key), 13, MenuKit.COLOR_TEXT)
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_top = -23.0
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -445,7 +433,7 @@ func _make_tile(key: String) -> Button:
 	taken.set_anchors_preset(Control.PRESET_FULL_RECT)
 	taken.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tile.add_child(taken)
-	var tag := menu._label("", 15, MainMenu.COLOR_TEXT, menu._title_font)
+	var tag := menu._label("", 15, MenuKit.COLOR_TEXT, menu._title_font)
 	tag.name = "Tag"
 	tag.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -462,10 +450,10 @@ func _refresh_tile(key: String) -> void:
 	var taken := tile.get_node("Taken") as ColorRect
 	var tag := taken.get_node("Tag") as Label
 	var owner_team := ""
-	var color := MainMenu.COLOR_TEXT
+	var color := MenuKit.COLOR_TEXT
 	if dawn.has(key):
 		owner_team = "ВЫ" if dawn[0] == key else "ЗАРЯ"
-		color = MainMenu.COLOR_GOLD if dawn[0] == key else HeroHud.COLOR_DAWN
+		color = MenuKit.COLOR_GOLD if dawn[0] == key else HeroHud.COLOR_DAWN
 	elif dusk.has(key):
 		owner_team = "МГЛА"
 		color = HeroHud.COLOR_DUSK
