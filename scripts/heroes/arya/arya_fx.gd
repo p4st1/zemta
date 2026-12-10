@@ -61,7 +61,7 @@ static func wolf_summon(wolf: Unit) -> void:
 	var fx := _wolf_burst(wolf, "WolfSummon", 0.95)
 	if fx == null:
 		return
-	var team_color := _team_color(wolf)
+	var team_color := CombatFx.team_color(wolf.team)
 	CombatFx.ground_ring(fx, Vector3.UP * 0.12, team_color, 0.34, 1.15, 0.5, 0.02)
 	CombatFx.flash(fx, Vector3.UP * 0.4, WOLF_MIST, 1.65, 2.45, 0.33)
 	_wolf_mist(fx, 16, 0.60, 0.74)
@@ -78,7 +78,7 @@ static func wolf_leave(wolf: Unit, killed: bool) -> void:
 	var fx := _wolf_burst(wolf, "WolfDeath" if killed else "WolfLeave", 1.0)
 	if fx == null:
 		return
-	var team_color := _team_color(wolf)
+	var team_color := CombatFx.team_color(wolf.team)
 	if killed:
 		CombatFx.flash(fx, Vector3.UP * 0.55, WOLF_DEATH, 1.3, 2.9, 0.15)
 		CombatFx.ground_ring(fx, Vector3.UP * 0.10, team_color, 0.45, 0.95, 0.24, 0.0)
@@ -109,10 +109,6 @@ static func _wolf_mist(fx: Fx, amount: int, duration: float, burst: float) -> vo
 	fog.position.y = 0.26
 
 
-static func _team_color(unit: Unit) -> Color:
-	return Color(0.40, 0.85, 0.40) if unit.team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
-
-
 ## Одна печать под Арьей, пока она может украсть способности.
 static func faces_mark(arya: Hero) -> Fx:
 	return _faces_aura(arya, false)
@@ -127,10 +123,12 @@ static func _faces_aura(arya: Hero, borrowed: bool) -> Fx:
 	if not is_instance_valid(arya) or not arya.is_inside_tree():
 		return null
 	var fx := FacesAuraFx.new()
-	fx.name = "FacesBorrowed" if borrowed else "FacesMark"
 	fx.borrowed = borrowed
-	fx.team_color = _team_color(arya)
-	return fx.place_on(arya)
+	fx.team_color = CombatFx.team_color(arya.team)
+	if fx.place_on(arya) == null:
+		return null
+	fx.name = "FacesBorrowed" if borrowed else "FacesMark"
+	return fx
 
 
 ## Осколки вылетают из жертвы и догоняют движущуюся Арью.
@@ -173,7 +171,7 @@ static func faces_restore(arya: Hero) -> void:
 	if fx == null:
 		return
 	fx.name = "FacesRestore"
-	CombatFx.ground_ring(fx, Vector3.UP * 0.12, _team_color(arya), 0.36, 1.3, 0.36, 0.0)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.12, CombatFx.team_color(arya.team), 0.36, 1.3, 0.36, 0.0)
 	CombatFx.flash(fx, Vector3.UP * 0.75, FACES_MARK_COLOR, 1.28, 2.3, 0.22)
 	CombatFx.sparks(fx, Vector3.UP * 0.64, Vector3.UP, FACES_MARK_COLOR, 12, 0.85, 125.0)
 

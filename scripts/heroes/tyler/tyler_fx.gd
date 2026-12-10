@@ -8,6 +8,7 @@ extends RefCounted
 
 const FOAM_COLOR := Color(1.0, 0.93, 0.96)
 const SOAP_ACCENT := Color(0.98, 0.43, 0.62)
+const SOAP_DEBUFF := Color(0.95, 0.25, 0.47, 0.88)
 const DUEL_BORDER := Color(0.72, 0.25, 0.39)
 const DUEL_FLASH := Color(1.0, 0.78, 0.63)
 
@@ -48,10 +49,12 @@ static func show_bottle(unit: Unit) -> void:
 ## Картинка заряда (Tyler.NitroCharge.with_fx): видят только союзники Тайлера.
 static func nitro(area: AreaEffect) -> Fx:
 	var fx := NitroFx.new()
-	fx.name = "NitroFx"
 	fx.seen_by = Fx.Seen.ALLIES
 	fx.source = area.get_caster()
-	return fx.place(area.get_parent(), area.global_position)
+	if fx.place(area.get_parent(), area.global_position) == null:
+		return null
+	fx.name = "NitroFx"
+	return fx
 
 
 ## Метка усиленного урона. Modifier управляет временем её жизни.
@@ -59,11 +62,13 @@ static func soap_mark(unit: Unit, caster: Unit = null) -> Fx:
 	if unit == null or not unit.is_inside_tree():
 		return null
 	var fx := SoapMarkFx.new()
-	fx.name = "SoapMark"
 	fx.radius = unit.collision_radius + 0.5
 	var team := caster.team if is_instance_valid(caster) else MapLayout.get_enemy_team(unit.team)
-	fx.team_color = _team_color(team)
-	return fx.place_on(unit)
+	fx.team_color = CombatFx.team_color(team)
+	if fx.place_on(unit) == null:
+		return null
+	fx.name = "SoapMark"
+	return fx
 
 
 ## Вызывается после Projectile.launch, когда стандартная картинка уже создана.
@@ -77,16 +82,16 @@ static func dress_soap(projectile: Projectile) -> void:
 	if ribbon != null:
 		ribbon.hide()
 	var fx := Fx.new()
-	fx.name = "SoapFlight"
 	fx.source = projectile.source if is_instance_valid(projectile.source) else null
 	fx.lifetime = Projectile.MAX_LIFETIME
 	fx.place(projectile, projectile.global_position)
+	fx.name = "SoapFlight"
 	_prepare_soap_resources()
 	var bar := Node3D.new()
 	bar.name = "Bar"
 	fx.add_child(bar)
 	CombatFx.part(bar, _soap_mesh, _soap_material)
-	var team_color := _team_color(fx.source.team) if is_instance_valid(fx.source) else FOAM_COLOR
+	var team_color := CombatFx.team_color(fx.source.team) if is_instance_valid(fx.source) else FOAM_COLOR
 	var stamp := CombatFx.glow_material(team_color, 1.0)
 	for x in [-0.105, 0.0, 0.105]:
 		CombatFx.part(bar, _stamp_mesh, stamp, Vector3(x, 0.126, 0.0))
@@ -109,7 +114,7 @@ static func soap_impact(projectile: Projectile) -> void:
 	if fx == null:
 		return
 	fx.name = "SoapImpact"
-	var team_color := _team_color(fx.source.team) if is_instance_valid(fx.source) else SOAP_ACCENT
+	var team_color := CombatFx.team_color(fx.source.team) if is_instance_valid(fx.source) else SOAP_ACCENT
 	CombatFx.flash(fx, Vector3.ZERO, team_color, 1.05, 2.1, 0.19)
 	var bubble_mesh := CombatFx.quad(1.0)
 	var froth := CombatFx.glow_material(FOAM_COLOR, 1.25, "dot", true)
@@ -159,16 +164,12 @@ static func _bubble_material() -> ShaderMaterial:
 	return CombatFx.glow_material(FOAM_COLOR, 1.55, "ring", true)
 
 
-static func _team_color(team: Unit.Team) -> Color:
-	return Color(0.40, 0.85, 0.40) if team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
-
-
 ## Вспышка стягивается в точку, оставляя дым на месте ушедшего героя.
 static func duel_vanish(hero: Hero) -> void:
 	var fx := _duel_burst(hero, "DuelVanish")
 	if fx == null:
 		return
-	var team_color := _team_color(hero.team)
+	var team_color := CombatFx.team_color(hero.team)
 	CombatFx.ground_ring(fx, Vector3.UP * 0.10, team_color, 1.28, 0.25, 0.32, 0.0)
 	CombatFx.flash(fx, Vector3.UP * 0.85, DUEL_FLASH, 1.7, 3.0, 0.22)
 	CombatFx.particles(fx, _duel_smoke_process(),
@@ -181,10 +182,12 @@ static func duel_marker(hero: Hero) -> Fx:
 	if not is_instance_valid(hero) or not hero.is_inside_tree():
 		return null
 	var fx := DuelMarkerFx.new()
-	fx.name = "DuelMarker"
 	fx.seen_by = Fx.Seen.ALWAYS
-	fx.team_color = _team_color(hero.team)
-	return fx.place(hero.get_parent(), Terrain.on_ground(hero.global_position))
+	fx.team_color = CombatFx.team_color(hero.team)
+	if fx.place(hero.get_parent(), Terrain.on_ground(hero.global_position)) == null:
+		return null
+	fx.name = "DuelMarker"
+	return fx
 
 
 ## Тёплая вспышка раскрывается от ног вверх, расходятся два кольца.
@@ -192,7 +195,7 @@ static func duel_return(hero: Hero) -> void:
 	var fx := _duel_burst(hero, "DuelReturn")
 	if fx == null:
 		return
-	var team_color := _team_color(hero.team)
+	var team_color := CombatFx.team_color(hero.team)
 	CombatFx.ground_ring(fx, Vector3.UP * 0.10, DUEL_FLASH, 0.35, 1.65, 0.42, 0.0)
 	CombatFx.ground_ring(fx, Vector3.UP * 0.12, team_color, 0.4, 1.3, 0.47, 0.10)
 	CombatFx.flash(fx, Vector3.UP * 0.55, DUEL_FLASH, 1.6, 3.1, 0.23)
@@ -276,25 +279,38 @@ class SoapMarkFx extends Fx:
 	var radius := 1.0
 	var team_color := Color.WHITE
 	var _marker: Node3D
+	static var _arrow_outline: StandardMaterial3D
 
 	func _ready() -> void:
+		if _arrow_outline == null:
+			_arrow_outline = StandardMaterial3D.new()
+			_arrow_outline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_arrow_outline.albedo_color = Color(0.33, 0.08, 0.16)
 		_marker = Node3D.new()
 		add_child(_marker)
 		var rim := CombatFx.part(_marker, CombatFx.plane(),
-			CombatFx.glow_material(team_color, 1.35, "ring"), Vector3.UP * 0.09)
+			CombatFx.glow_material(SOAP_DEBUFF, 1.05, "ring"), Vector3.UP * 0.09)
 		rim.scale = Vector3.ONE * radius * 2.4
-		var arrow_material := CombatFx.glow_material(SOAP_ACCENT, 1.9, "streak")
+		var arrow_material := CombatFx.glow_material(SOAP_ACCENT, 1.25)
+		var accent := CombatFx.glow_material(team_color, 1.05, "dot")
 		for i in 3:
 			var angle := TAU * float(i) / 3.0
 			var bracket := Node3D.new()
 			bracket.rotation.y = angle
-			bracket.position = Vector3(sin(angle) * radius, 0.11, cos(angle) * radius)
+			var outer := radius + 0.20
+			bracket.position = Vector3(sin(angle) * outer, 0.14, cos(angle) * outer)
 			_marker.add_child(bracket)
 			for side in [-1.0, 1.0]:
+				var center := Vector3(side * 0.18, 0.0, -0.07)
+				var outline := CombatFx.part(bracket, CombatFx.plane(), _arrow_outline, center)
+				outline.scale = Vector3(0.25, 1.0, 0.66)
+				outline.rotation.y = side * 0.68
 				var arm := CombatFx.part(bracket, CombatFx.plane(), arrow_material,
-					Vector3(side * 0.105, 0.0, -0.085))
-				arm.scale = Vector3(0.12, 1.0, 0.40)
-				arm.rotation.y = side * 0.72
+					center + Vector3.UP * 0.02)
+				arm.scale = Vector3(0.16, 1.0, 0.56)
+				arm.rotation.y = outline.rotation.y
+			var pip := CombatFx.part(bracket, CombatFx.plane(), accent, Vector3(0.0, 0.01, 0.28))
+			pip.scale = Vector3.ONE * 0.22
 			var bubble := CombatFx.part(bracket, CombatFx.quad(0.30), TylerFx._bubble_material(), Vector3.UP * 0.2)
 			var rise := bubble.create_tween().set_loops().set_parallel()
 			rise.tween_property(bubble, "position:y", 0.8, 1.25).from(0.12).set_delay(i * 0.17)

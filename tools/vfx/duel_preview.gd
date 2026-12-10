@@ -60,6 +60,12 @@ func _check(in_river: bool) -> void:
 			return
 	var mark := _enter(_target)
 	var fx := mark.fx
+	var other_fx := TylerFx.duel_marker(_source)
+	if not _expect(other_fx != null and fx.name.begins_with("DuelMarker")
+			and other_fx.name.begins_with("DuelMarker") and fx.name != other_fx.name,
+			"VFX-02: у двух меток читаемые уникальные имена"):
+		return
+	other_fx.stop()
 	var vanish := _game.units_root.get_node_or_null("DuelVanish") as Fx
 	if not _expect(fx != null and fx.visible and not _target.visible and vanish != null
 			and absf(fx.global_position.y - expected_height) < 0.25, "VFX-02: метка видна на нужном ярусе"):

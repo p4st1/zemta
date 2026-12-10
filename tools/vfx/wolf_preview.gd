@@ -44,7 +44,6 @@ func _spawn(master: Hero, point: Vector3) -> Arya.Wolfhound:
 
 
 func _leave(wolf: Arya.Wolfhound, killed: bool) -> void:
-	AryaFx.wolf_leave(wolf, killed)
 	if killed:
 		wolf.die(_target)
 	else:

@@ -4,6 +4,75 @@ extends RefCounted
 ##   TentacleLine   — длинное щупальце Q от тела к схваченному врагу;
 ##   CloudFx        — летящий сгусток и облако чернил W (через ink_cloud для with_fx);
 ##   drop_severed() — отрезанный кусок щупальца E.
+##   wrap(), wrap_absorb() — кольца защиты и поглощение перенаправленного удара.
+
+const WRAP_INK := Color(0.35, 0.27, 0.67)
+const WRAP_GLINT := Color(0.52, 0.81, 0.96)
+
+
+## Кольца обхватывают защищённого героя у ног, оставляя модель и полоски читаемыми.
+static func wrap(ally: Unit) -> Fx:
+	if not is_instance_valid(ally) or not ally.is_inside_tree():
+		return null
+	var fx := WrapFx.new()
+	fx.radius = ally.collision_radius + 0.32
+	fx.team_color = CombatFx.team_color(ally.team)
+	if fx.place_on(ally) == null:
+		return null
+	fx.name = "InkWrap"
+	return fx
+
+
+## Капли втягиваются в кольца при каждом принятом Inkwell ударе.
+static func wrap_absorb(ally: Unit) -> void:
+	if not is_instance_valid(ally) or not ally.is_inside_tree() or not ally.is_visible_in_tree():
+		return
+	var fx := Fx.make(ally.get_parent(), ally.global_position, 0.52, ally)
+	if fx == null:
+		return
+	fx.name = "WrapAbsorb"
+	CombatFx.flash(fx, Vector3.UP * 0.55, WRAP_GLINT, 1.25, 1.85, 0.18)
+	var drop := CombatFx.glow_material(WRAP_INK, 2.4, "dot", true)
+	for i in 9:
+		var angle := TAU * float(i) / 9.0
+		var edge := Vector3(cos(angle), 0.0, sin(angle))
+		var part := CombatFx.part(fx, CombatFx.quad(0.42), drop, edge * 0.96 + Vector3.UP * 0.84)
+		part.create_tween().tween_property(part, "position", edge * 0.35 + Vector3.UP * 0.29, 0.24) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		CombatFx.fade(part, 0.16, 0.13)
+
+
+class WrapFx extends Fx:
+	var radius := 0.85
+	var team_color := Color.WHITE
+	var _coils: Node3D
+	static var _tube: TorusMesh
+
+	func _ready() -> void:
+		if _tube == null:
+			_tube = TorusMesh.new()
+			_tube.inner_radius = 0.83
+			_tube.outer_radius = 1.0
+			_tube.rings = 20
+			_tube.ring_segments = 6
+		_coils = Node3D.new()
+		add_child(_coils)
+		var ink := CombatFx.glow_material(WRAP_INK, 1.50)
+		for i in 2:
+			var coil := CombatFx.part(_coils, _tube, ink, Vector3.UP * (0.28 + i * 0.22))
+			coil.scale = Vector3.ONE * (radius - i * 0.08)
+			coil.rotation.x = 0.19 if i == 0 else -0.22
+		var rim := CombatFx.part(_coils, CombatFx.plane(), CombatFx.glow_material(team_color, 1.15, "ring"),
+			Vector3.UP * 0.10)
+		rim.scale = Vector3.ONE * radius * 2.23
+		_coils.create_tween().set_loops().tween_property(_coils, "rotation:y", TAU, 3.2).from(0.0)
+		_coils.create_tween().tween_property(_coils, "scale", Vector3.ONE, 0.24).from(Vector3.ONE * 0.35)
+
+	func _on_stop(fade_time: float) -> void:
+		_coils.visible = visible
+		seen_by = Seen.FOG
+		_coils.create_tween().tween_property(_coils, "scale", Vector3(0.12, 0.03, 0.12), fade_time) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 
 
 ## Длинное щупальце от тела Inkwell к цели: дуга из сегментов и кольца вокруг цели.

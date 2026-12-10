@@ -42,10 +42,12 @@ var _stopping := false
 ## Пустой эффект в точке мира: в него добавляются части. Вернёт null, если parent не в сцене.
 static func make(parent: Node, point: Vector3, p_lifetime := -1.0, p_source: Unit = null) -> Fx:
 	var fx := Fx.new()
-	fx.name = "Fx"
 	fx.lifetime = p_lifetime
 	fx.source = p_source
-	return fx.place(parent, point)
+	if fx.place(parent, point) == null:
+		return null
+	fx.name = "Fx"
+	return fx
 
 
 ## Долгий эффект на юните: идёт за ним и виден ровно тогда, когда виден сам юнит
@@ -55,8 +57,10 @@ static func attach(unit: Node3D, offset := Vector3.ZERO) -> Fx:
 	if unit == null or not unit.is_inside_tree():
 		return null
 	var fx := Fx.new()
+	if fx.place_on(unit, offset) == null:
+		return null
 	fx.name = "Fx"
-	return fx.place_on(unit, offset)
+	return fx
 
 
 ## Ставит эффект в мир (для наследников: MyFx.new() → настроить → place()).

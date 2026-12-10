@@ -22,6 +22,8 @@ const MISS_TIME := 0.9
 const FX_SHADER := preload("res://shaders/fx.gdshader")
 const MELEE_SPARK_COLOR := Color(1.0, 0.78, 0.42)
 const LEVEL_UP_COLOR := Color(1.0, 0.82, 0.35)
+const DEATH_WISP := Color(0.65, 0.52, 0.72)
+const RESPAWN_GLEAM := Color(0.83, 0.96, 1.0)
 ## Высота центра юнита, куда приходятся удары.
 const HIT_HEIGHT := 1.0
 
@@ -29,6 +31,11 @@ static var _materials := {}
 static var _textures := {}
 static var _meshes := {}
 static var _processes := {}
+
+
+## Цвет команды совпадает с цветом её меток в интерфейсе матча.
+static func team_color(team: Unit.Team) -> Color:
+	return HeroHud.COLOR_DAWN if team == Unit.Team.DAWN else HeroHud.COLOR_DUSK
 
 
 # --- Готовые эффекты ---------------------------------------------------------------
@@ -144,6 +151,40 @@ static func cast_burst(hero: Unit, color: Color) -> void:
 	var rising := particles(fx, rising_process(), glow_material(bright, 2.8, "dot", true),
 		quad(0.16), 18, 0.8, 0.9)
 	rising.position = Vector3(0, 0.3, 0)
+
+
+## Кольцо стягивается в точку падения и оставляет короткий шлейф.
+static func hero_death(hero: Hero) -> void:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return
+	var fx := Fx.make(hero.get_parent(), Terrain.on_ground(hero.global_position), 0.85, hero)
+	if fx == null:
+		return
+	fx.name = "HeroDeath"
+	ground_ring(fx, Vector3.UP * 0.12, team_color(hero.team), 1.32, 0.23, 0.43, 0.0)
+	flash(fx, Vector3.UP * 0.7, DEATH_WISP, 1.65, 2.45, 0.23)
+	var wisps := particles(fx, rising_process(), glow_material(DEATH_WISP, 2.0, "streak", true),
+		quad(0.26), 16, 0.66, 0.8)
+	wisps.position.y = 0.36
+
+
+## У точки возрождения раскрывается кольцо, свет поднимается выше модели.
+static func hero_respawn(hero: Hero) -> void:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return
+	var fx := Fx.make(hero.get_parent(), Terrain.on_ground(hero.global_position), 1.04, hero)
+	if fx == null:
+		return
+	fx.name = "HeroRespawn"
+	var color := team_color(hero.team)
+	ground_ring(fx, Vector3.UP * 0.10, color, 0.32, 1.63, 0.49, 0.0)
+	ground_ring(fx, Vector3.UP * 0.14, RESPAWN_GLEAM, 0.32, 1.30, 0.39, 0.09)
+	var beam := part(fx, beam_mesh(), glow_material(color, 1.8, "beam"), Vector3.UP * 1.52)
+	beam.scale = Vector3(0.68, 0.85, 0.68)
+	beam.create_tween().tween_property(beam, "scale:y", 1.28, 0.35).set_ease(Tween.EASE_OUT)
+	fade(beam, 0.46, 0.12)
+	particles(fx, rising_process(), glow_material(RESPAWN_GLEAM, 2.5, "star", true),
+		quad(0.27), 25, 0.76, 0.73)
 
 
 ## Материал для своих светящихся частей (ядро снаряда, шлейф). Общий для одинаковых настроек.
