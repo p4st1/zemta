@@ -6,6 +6,10 @@ shader_type spatial;
 //   tint        — сдвиг оттенка, чтобы дерево совпало с остальным лесом;
 //   каждое дерево чуть светлее или темнее и чуть другого оттенка (по положению на карте).
 // Ветер раскачивает всё, что выше sway_start (в локальных координатах меша), сильнее к макушке.
+// Обе стороны граней: у генерированных моделей бывают незамкнутые куски (кора, корни).
+// Карта нормалей необязательна: без неё — ровная поверхность.
+
+render_mode cull_disabled;
 
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic;

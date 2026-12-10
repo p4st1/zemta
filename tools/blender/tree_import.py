@@ -1,5 +1,8 @@
-"""Готовая модель дерева из FBX (генерация: ~2 млн треугольников, PBR-текстуры 2K) →
-игровой assets/environment/trees/<дерево>.glb для леса карты.
+"""Готовая модель дерева из FBX или GLB (генерация) → игровой
+assets/environment/trees/<дерево>.glb для леса карты.
+
+Тяжёлая модель (~2 млн треугольников) пересобирается, как описано ниже. Лёгкая — с --keep-mesh:
+сетка и развёртка остаются как есть, из текстур остаётся только цвет (уменьшенный).
 
 Тот же подход, что tools/blender/fbx_hero_import.py, только без скелета:
   1. Ставит основание ствола в начало координат, пол — z = 0, и масштабирует до --height метров.
@@ -12,7 +15,12 @@
 Запуск (исходник не в репозитории — 145 МБ):
   /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/blender/tree_import.py -- \\
       --src ~/Downloads/20261210195124_1aee52c9.fbx --out assets/environment/trees/spruce.glb
-  Исходники: spruce (ель Зари) — 20261210195124_1aee52c9.fbx (2026-12-10).
+  Исходники: spruce (ель Зари) — 20261210195124_1aee52c9.fbx (2026-12-10);
+  dry_tree (сухое кривое дерево Мглы) — 20261211005736_0f4ce992.glb (2026-12-11), запуск:
+      --src ~/Downloads/20261211005736_0f4ce992.glb --out assets/environment/trees/dry_tree.glb \\
+      --keep-mesh --height 3.8 --base-band 0.08,0.16
+  --base-band — в какой полосе высоты (доли) искать центр ствола: у дерева с широкими
+  корнями — выше корней.
   --preview <файл.png> дополнительно рендерит готовую модель для проверки.
 """
 import argparse, math, sys
@@ -32,15 +40,23 @@ def main() -> None:
     parser.add_argument("--height", type=float, default=4.4)
     parser.add_argument("--target", type=int, default=3000)
     parser.add_argument("--voxel", type=float, default=0.04)
+    parser.add_argument("--keep-mesh", action="store_true")
+    parser.add_argument("--base-band", default="0,0.02")
     parser.add_argument("--preview", default="")
     args = parser.parse_args(argv)
     name = Path(args.out).stem
+    band = [float(x) for x in args.base_band.split(",")]
 
-    high = import_source(Path(args.src), args.height)
-    low = make_low(high, name, args.voxel, args.target)
-    bake(high, low, name, args.voxel)
-    bpy.data.objects.remove(high)
-    export(low, Path(args.out))
+    high = import_source(Path(args.src), args.height, band)
+    if args.keep_mesh:
+        high.name = high.data.name = name
+        keep_color_only(high, name)
+        export(high, Path(args.out))
+    else:
+        low = make_low(high, name, args.voxel, args.target)
+        bake(high, low, name, args.voxel)
+        bpy.data.objects.remove(high)
+        export(low, Path(args.out))
     if args.preview:
         render_preview(args.height, args.preview)
 
@@ -55,9 +71,13 @@ def count_tris(obj) -> int:
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
-def import_source(path: Path, height: float):
+def import_source(path: Path, height: float, band: list):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.fbx(filepath=str(path.expanduser()))
+    path = path.expanduser()
+    if path.suffix.lower() in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=str(path))
+    else:
+        bpy.ops.import_scene.fbx(filepath=str(path))
     for o in list(bpy.data.objects):
         if o.type != "MESH":
             bpy.data.objects.remove(o)
@@ -70,11 +90,13 @@ def import_source(path: Path, height: float):
     high = bpy.context.view_layer.objects.active
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-    # Основание ствола — центр самых нижних вершин (земли касается только ствол).
+    # Основание ствола — центр вершин в полосе высот band (по умолчанию самые нижние:
+    # земли касается только ствол).
     verts = high.data.vertices
     z_min = min(v.co.z for v in verts)
     z_max = max(v.co.z for v in verts)
-    low = [v.co for v in verts if v.co.z < z_min + (z_max - z_min) * 0.02]
+    span = z_max - z_min
+    low = [v.co for v in verts if z_min + span * band[0] <= v.co.z <= z_min + span * band[1]]
     cx = sum(c.x for c in low) / len(low)
     cy = sum(c.y for c in low) / len(low)
     scale = height / (z_max - z_min)
@@ -83,6 +105,26 @@ def import_source(path: Path, height: float):
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     print("TREE source tris=%d scale=%.3f" % (count_tris(high), scale))
     return high
+
+
+def keep_color_only(obj, name: str) -> None:
+    """Из материала исходника — только текстура цвета, уменьшенная; без прозрачности."""
+    material = obj.data.materials[0]
+    material.name = name
+    nodes = material.node_tree.nodes
+    bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    color = bsdf.inputs["Base Color"].links[0].from_node
+    for n in list(nodes):
+        if n not in (bsdf, color) and n.type != "OUTPUT_MATERIAL":
+            nodes.remove(n)
+    bsdf.inputs["Roughness"].default_value = 0.9
+    bsdf.inputs["Metallic"].default_value = 0.0
+    if hasattr(material, "blend_method"):
+        material.blend_method = "OPAQUE"
+    color.image.scale(TEXTURE_SIZE, TEXTURE_SIZE)
+    color.image.name = name + "_albedo"
+    color.image.pack()
+    print("TREE kept mesh tris=%d" % count_tris(obj))
 
 
 def make_low(high, name: str, voxel: float, target: int):
