@@ -1,0 +1,20 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://shaders/tree.gdshader" id="1_tree"]
+[ext_resource type="Texture2D" uid="uid://cj53tkiudexop" path="res://assets/environment/trees/spruce_spruce_albedo.png" id="2_albedo"]
+[ext_resource type="Texture2D" uid="uid://bdcypg1k8tsvg" path="res://assets/environment/trees/spruce_spruce_normal.png" id="3_normal"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_tree")
+shader_parameter/albedo_texture = ExtResource("2_albedo")
+shader_parameter/normal_texture = ExtResource("3_normal")
+shader_parameter/normal_strength = 0.6
+shader_parameter/albedo_gain = 3.0
+shader_parameter/tint = Color(0.9, 1.15, 0.85, 1)
+shader_parameter/variation = 0.12
+shader_parameter/roughness_value = 0.9
+shader_parameter/backlight = 0.2
+shader_parameter/wind_strength = 0.045
+shader_parameter/wind_speed = 1.2
+shader_parameter/sway_start = 0.8
