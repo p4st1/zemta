@@ -14,6 +14,9 @@ extends Control
 ##
 ## Имена героев — цветом команды. Строка живёт MESSAGE_TIME секунд и тает.
 ## add_message(части) — добавить свою строку: части — [текст, цвет] по очереди.
+##
+## Строка с «-» в начале — команда для тестов (CheatCommands, пока включены читы):
+## в чат идёт не она, а ответ команды.
 
 const WIDTH := 680.0
 const LINE_HEIGHT := 22.0
@@ -40,6 +43,7 @@ const COLOR_TIME := Color(0.62, 0.62, 0.60)
 const COLOR_GOLD := Color(1.0, 0.80, 0.18)
 const COLOR_BLOOD := Color(1.0, 0.30, 0.22)
 const COLOR_STREAK := Color(1.0, 0.62, 0.20)
+const COLOR_CHEAT := Color(0.55, 0.80, 1.0)
 const COLOR_INPUT_BACK := Color(0.05, 0.06, 0.08, 0.88)
 const COLOR_INPUT_EDGE := Color(0.85, 0.70, 0.35)
 const COLOR_BACK := Color(0.0, 0.0, 0.0, 0.45)
@@ -132,6 +136,12 @@ func send(text: String) -> void:
 	close_input()
 	if text.is_empty() or game == null or game.player_hero == null:
 		return
+	if game.cheats != null:
+		var reply := game.cheats.run(text)
+		if not reply.is_empty():
+			for line in reply.split("\n"):
+				add_message([[line, COLOR_CHEAT]])
+			return
 	add_message([[game.player_hero.unit_name + ": ", _team_color(game.player_hero.team)], [text, COLOR_TEXT]])
 
 
@@ -140,7 +150,8 @@ func _build_input() -> LineEdit:
 	line.name = "ChatInput"
 	line.visible = false
 	line.max_length = MAX_TEXT_LENGTH
-	line.placeholder_text = "Сообщение всем (Enter — отправить, Esc — отмена)"
+	line.placeholder_text = "Сообщение всем (Enter — отправить, Esc — отмена)" \
+		+ ("  ·  -help — команды" if PlayerController.CHEATS_ENABLED else "")
 	line.context_menu_enabled = false
 	line.add_theme_font_override("font", _font)
 	line.add_theme_font_size_override("font_size", FONT_SIZE)

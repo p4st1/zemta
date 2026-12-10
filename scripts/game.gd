@@ -87,6 +87,8 @@ var match_overlay: MatchOverlay = null
 var screen_fx: ScreenFx = null
 ## Туман войны для команды игрока (null — выключен: --no-fog).
 var fog: FogOfWar = null
+## Команды для тестов в чате (-gold, -wtf, …), пока PlayerController.CHEATS_ENABLED.
+var cheats: CheatCommands = null
 
 var _args := {}
 ## Идёт подготовка (Pregame): часы матча стоят, героев ещё нет, интерфейс скрыт.
@@ -333,6 +335,11 @@ func _spawn_heroes() -> void:
 	riddle_dialog.name = "RiddleDialog"
 	riddle_dialog.setup(player_hero)
 	hud_layer.add_child(riddle_dialog)
+	if PlayerController.CHEATS_ENABLED:
+		cheats = CheatCommands.new()
+		cheats.name = "CheatCommands"
+		cheats.setup(self)
+		add_child(cheats)
 	if not _args.has("focus"):
 		camera_rig.focus_on(player_hero.global_position)
 

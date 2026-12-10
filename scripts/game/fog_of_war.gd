@@ -31,6 +31,9 @@ const TREE_BLOCK_RADIUS := 0.85
 const BLOCK_FREE_DISTANCE := 1.5
 const SHADER := preload("res://shaders/fog_of_war.gdshader")
 
+## Видно всё (команда -fog для тестов): тумана нет, враги не прячутся.
+var reveal_all := false
+
 var team: Unit.Team = Unit.Team.DAWN
 ## Текстуры тумана: прошлый и текущий расчёт (смешиваются за UPDATE_INTERVAL).
 var texture_now: ImageTexture = null
@@ -122,7 +125,9 @@ func is_unit_visible(unit: Unit) -> bool:
 func _recompute() -> void:
 	var started := Time.get_ticks_usec()
 	_vis = _fogged.duplicate()
-	for node in get_tree().get_nodes_in_group("units"):
+	if reveal_all:
+		_vis.fill(0)
+	for node in get_tree().get_nodes_in_group("units") if not reveal_all else []:
 		var unit := node as Unit
 		if unit == null or unit.is_dead or unit.team != team or not unit.is_inside_tree():
 			continue

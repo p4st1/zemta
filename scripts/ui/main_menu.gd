@@ -415,6 +415,7 @@ func _fill_controls() -> void:
 		[Settings.key_name(&"camera"), "камера к герою"],
 		["Enter", "чат"],
 		["=  /  −", "читы: уровень / обновить"],
+		["Enter -help", "команды для тестов"],
 	]
 	for row in controls:
 		_controls_grid.add_child(_label(row[0], 14, COLOR_TEXT))

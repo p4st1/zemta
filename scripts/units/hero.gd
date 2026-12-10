@@ -479,6 +479,25 @@ func buy_item(item_id: StringName) -> bool:
 	return true
 
 
+## Выдать предмет без золота и магазина (тесты): в сумку, если нет места — в тайник.
+## null — положить некуда.
+func give_item(item_id: StringName) -> Item:
+	var item := Item.create(item_id)
+	if item == null:
+		return null
+	var slots: Variant = items if _can_put(items, item) else (stash if _can_put(stash, item) else null)
+	if slots == null:
+		return null
+	_put_into(slots, item)
+	inventory_changed.emit()
+	return item
+
+
+## Сбросить перезарядки предметов, лежавших в инвентаре (тесты).
+func clear_item_cooldowns() -> void:
+	_item_cooldowns.clear()
+
+
 ## Будет ли покупка лежать в тайнике (а не в сумке).
 func buys_into_stash(item_id: StringName) -> bool:
 	var item := Item.create(item_id)

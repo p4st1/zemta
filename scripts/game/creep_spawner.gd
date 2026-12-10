@@ -51,6 +51,13 @@ func _physics_process(_delta: float) -> void:
 		_next_wave_time += WAVE_INTERVAL
 
 
+## Часы матча переведены (тесты): следующая волна — по расписанию от времени at_time,
+## пропущенные не выпускаются.
+func skip_to(at_time: float) -> void:
+	var waves := ceili((at_time - FIRST_WAVE_TIME) / WAVE_INTERVAL)
+	_next_wave_time = FIRST_WAVE_TIME + maxi(waves, 0) * WAVE_INTERVAL
+
+
 ## Выпускает волну на всех активных линиях обеих команд.
 func spawn_wave(at_time: float) -> void:
 	wave_number += 1
