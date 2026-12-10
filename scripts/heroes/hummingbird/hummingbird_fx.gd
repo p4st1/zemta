@@ -3,6 +3,59 @@ extends RefCounted
 ## Эффекты способностей Колибри (только картинка; логика — в Hummingbird):
 ##   FlowerFx, flower() — цветок Цветника Q;
 ##   BuffAura — кольцо и пыльца «Нектарного прилива» E и метки «Неистовства» R.
+##   dash() — след крыльев и вспышка лечения W.
+
+const DASH_FEATHER := Color(0.58, 0.96, 0.87)
+const DASH_POLLEN := Color(1.0, 0.85, 0.38)
+const DASH_HEAL := Color(0.56, 1.0, 0.58)
+
+
+## start и finish — фактические точки начала и окончания рывка.
+static func dash(start: Vector3, finish: Vector3, team: Unit.Team, source: Unit = null) -> void:
+	var game := Game.instance
+	var caster := source if is_instance_valid(source) else null
+	var parent := caster.get_parent() if caster != null else (game.units_root if game != null else null)
+	if parent == null or not parent.is_inside_tree():
+		return
+	var team_color := Color(0.40, 0.85, 0.40) if team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
+	var flat_path := Vector3(finish.x - start.x, 0.0, finish.z - start.z)
+	var length := flat_path.length()
+	if length > 0.05:
+		var count := clampi(ceili(length / 1.05), 1, 12)
+		var yaw := atan2(flat_path.x, flat_path.z)
+		for i in count:
+			var center := start.lerp(finish, (float(i) + 0.5) / count)
+			var trail := Fx.make(parent, Terrain.on_ground(center), 0.58, caster)
+			trail.name = "DashFeathers%d" % i
+			trail.rotation.y = yaw
+			_dash_feathers(trail, team_color, length / count, i)
+	var heal := Fx.make(parent, Terrain.on_ground(finish), 0.76, caster)
+	heal.name = "DashHeal"
+	CombatFx.ground_ring(heal, Vector3.UP * 0.11, team_color, 0.35, 1.05, 0.37, 0.0)
+	CombatFx.flash(heal, Vector3.UP * 0.54, DASH_HEAL, 1.4, 2.45, 0.23)
+	CombatFx.particles(heal, CombatFx.rising_process(),
+		CombatFx.glow_material(DASH_HEAL, 2.1, "star", true), CombatFx.quad(0.25), 16, 0.56, 0.72)
+
+
+static func _dash_feathers(trail: Fx, team_color: Color, step: float, index: int) -> void:
+	var plane := CombatFx.plane()
+	var wake := CombatFx.part(trail, plane, CombatFx.glow_material(team_color, 1.8, "streak"),
+		Vector3.UP * 0.14)
+	wake.scale = Vector3(0.41, 1.0, step + 0.18)
+	CombatFx.fade(wake, 0.32, 0.06)
+	var feather_material := CombatFx.glow_material(DASH_FEATHER, 2.1, "streak")
+	for side: float in [-1.0, 1.0]:
+		var feather := CombatFx.part(trail, plane, feather_material, Vector3(side * 0.37, 0.41, 0.0))
+		feather.scale = Vector3(0.23, 1.0, step * 0.75)
+		feather.rotation.y = side * 0.53
+		feather.create_tween().tween_property(feather, "position", Vector3(side * 0.72, 0.66, -0.15), 0.4) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		CombatFx.fade(feather, 0.32, 0.10)
+	var side := 1.0 if index % 2 == 0 else -1.0
+	var pollen := CombatFx.part(trail, CombatFx.quad(0.28),
+		CombatFx.glow_material(DASH_POLLEN, 2.5, "star", true), Vector3(side * 0.3, 0.52, 0.0))
+	pollen.create_tween().tween_property(pollen, "position:y", 0.96, 0.4)
+	CombatFx.fade(pollen, 0.34, 0.08)
 
 
 ## Картинка цветка (Hummingbird.Flower.with_fx), лепестки — в цвет команды.
