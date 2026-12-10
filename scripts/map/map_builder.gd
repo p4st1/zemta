@@ -53,14 +53,16 @@ var vegetation: Vegetation = null
 var _tree_scales: Array[float] = []
 
 
-func build() -> void:
+## bake_navigation = false — только визуал и деревья, без навмеша (для tools/map/bake_map.gd).
+func build(bake_navigation := true) -> void:
 	_rng.seed = tree_seed
 	Terrain.build()
 	_build_ground()
 	_build_river()
 	_place_trees()
 	_build_tree_visuals()
-	_bake_navigation()
+	if bake_navigation:
+		_bake_navigation()
 
 
 # --- Земля и река ----------------------------------------------------------------
@@ -177,6 +179,13 @@ func _build_tree_visuals() -> void:
 
 func _bake_navigation() -> void:
 	WalkGrid.clear()
+	var navmesh := new_navmesh()
+	NavigationServer3D.bake_from_source_geometry_data_async(navmesh, navigation_source(tree_positions),
+		func() -> void: _on_navigation_baked.call_deferred(navmesh))
+
+
+## Пустой навмеш с параметрами карты (запекать — через navigation_source).
+static func new_navmesh() -> NavigationMesh:
 	var navmesh := NavigationMesh.new()
 	navmesh.cell_size = NAV_CELL_SIZE
 	navmesh.cell_height = 0.25
@@ -184,14 +193,19 @@ func _bake_navigation() -> void:
 	navmesh.agent_height = 1.5
 	navmesh.agent_max_climb = 0.25
 	navmesh.agent_max_slope = 30.0
+	return navmesh
 
+
+## Что запекать: рельеф, деревья (кроме стены по краю) и здания как препятствия.
+## Рельеф (Terrain) должен быть уже построен.
+static func navigation_source(trees: Array[Vector3]) -> NavigationMeshSourceGeometryData3D:
 	var source := NavigationMeshSourceGeometryData3D.new()
 	# Проходимая земля — рельеф внутри стены деревьев по краю. Обрывы круче agent_max_slope,
 	# навмеш их не берёт: между ярусами ходят только по пандусам.
 	source.add_faces(Terrain.navigation_faces(MapLayout.MAP_HALF - MapLayout.BORDER_WIDTH),
 		Transform3D.IDENTITY)
 
-	for p in tree_positions:
+	for p in trees:
 		if not MapLayout.is_border(p):
 			source.add_projected_obstruction(_circle(p, TREE_OBSTACLE_RADIUS), -3.0, 9.0, false)
 
@@ -200,9 +214,7 @@ func _bake_navigation() -> void:
 			source.add_projected_obstruction(_circle(tower.position, TOWER_FOOTPRINT), -3.0, 9.0, false)
 		source.add_projected_obstruction(_circle(MapLayout.get_core_position(team), CORE_FOOTPRINT), -3.0, 9.0, false)
 		source.add_projected_obstruction(_circle(MapLayout.get_fountain_position(team), FOUNTAIN_FOOTPRINT), -3.0, 9.0, false)
-
-	NavigationServer3D.bake_from_source_geometry_data_async(navmesh, source,
-		func() -> void: _on_navigation_baked.call_deferred(navmesh))
+	return source
 
 
 func _exit_tree() -> void:
@@ -231,7 +243,7 @@ func _on_navigation_baked(navmesh: NavigationMesh) -> void:
 
 
 ## Восьмиугольник вокруг точки — контур препятствия.
-func _circle(center: Vector3, radius: float, segments := 8) -> PackedVector3Array:
+static func _circle(center: Vector3, radius: float, segments := 8) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	for i in segments:
 		var angle := TAU * i / segments
