@@ -3,12 +3,15 @@ extends RefCounted
 ## Эффекты способностей The Rock Star (только картинка; логика — в RockStar):
 ##   brain() — запасной мозг W над головой цели.
 ##   heavy_hit() — каменная крошка и удар по земле при срабатывании E.
+##   roll_trail(), roll_bounce(), roll_hit() — пыль, отскок и удар с камня для R.
 
 const STONE_DUST := Color(0.82, 0.63, 0.46, 0.73)
 const STONE_FLASH := Color(1.0, 0.74, 0.49)
 
 static var _chip_mesh: SphereMesh
 static var _chip_material: StandardMaterial3D
+static var _roll_dust_process: ParticleProcessMaterial
+static var _roll_gravel_process: ParticleProcessMaterial
 
 
 ## Розовый мозг, парящий над головой.
@@ -74,6 +77,13 @@ static func _stone_dust(fx: Fx, amount: int, duration: float, size: float) -> vo
 
 
 static func _stone_chip(parent: Node3D, size: Vector3, at: Vector3) -> MeshInstance3D:
+	_prepare_chips()
+	var chip := CombatFx.part(parent, _chip_mesh, _chip_material, at)
+	chip.scale = size
+	return chip
+
+
+static func _prepare_chips() -> void:
 	if _chip_mesh == null:
 		_chip_mesh = SphereMesh.new()
 		_chip_mesh.radius = 0.5
@@ -83,9 +93,6 @@ static func _stone_chip(parent: Node3D, size: Vector3, at: Vector3) -> MeshInsta
 		_chip_material = StandardMaterial3D.new()
 		_chip_material.albedo_color = Color(0.51, 0.38, 0.29)
 		_chip_material.roughness = 0.94
-	var chip := CombatFx.part(parent, _chip_mesh, _chip_material, at)
-	chip.scale = size
-	return chip
 
 
 static func _scatter_chips(fx: Fx, count: int, reach: float, direction := Vector3.ZERO) -> void:
@@ -102,3 +109,99 @@ static func _scatter_chips(fx: Fx, count: int, reach: float, direction := Vector
 		arc.tween_property(chip, "position", travel + Vector3.UP * 0.09, 0.18) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		arc.parallel().tween_property(chip, "scale", Vector3.ZERO, 0.18)
+
+
+## Пыль и камешки остаются в мире за катящимся камнем.
+static func roll_trail(hero: Hero) -> Fx:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return null
+	_prepare_chips()
+	if _roll_dust_process == null:
+		_roll_dust_process = _roll_process(1.05, 2.4, Vector3.UP * 0.45, 0.55, 1.25)
+		_roll_gravel_process = _roll_process(1.6, 3.2, Vector3.DOWN * 8.5, 0.09, 0.22)
+	var fx := RollTrailFx.new()
+	fx.rider = hero
+	if fx.place_on(hero) == null:
+		return null
+	fx.name = "RollTrail"
+	return fx
+
+
+static func _roll_process(min_speed: float, max_speed: float, gravity: Vector3,
+		min_size: float, max_size: float) -> ParticleProcessMaterial:
+	var process := ParticleProcessMaterial.new()
+	process.direction = Vector3(0.0, 0.62, 1.0)
+	process.spread = 36.0
+	process.initial_velocity_min = min_speed
+	process.initial_velocity_max = max_speed
+	process.gravity = gravity
+	process.scale_min = min_size
+	process.scale_max = max_size
+	var fade := Gradient.new()
+	fade.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	process.color_ramp = ramp
+	return process
+
+
+## Крошка вылетает от поверхности, о которую ударился камень.
+static func roll_bounce(point: Vector3, normal: Vector3, rider: Unit = null) -> void:
+	var caster := rider if is_instance_valid(rider) else null
+	var game := Game.instance
+	var parent := caster.get_parent() if caster != null else (game.units_root if game != null else null)
+	var fx := Fx.make(parent, Terrain.on_ground(point), 0.74, caster)
+	if fx == null:
+		return
+	fx.name = "RollBounce"
+	var away := Vector3(normal.x, 0.0, normal.z).normalized()
+	_scatter_chips(fx, 10, 1.45, away * 1.35)
+	_stone_dust(fx, 13, 0.53, 0.65)
+	var color := CombatFx.team_color(caster.team) if caster != null else STONE_FLASH
+	CombatFx.ground_ring(fx, Vector3.UP * 0.1, color, 0.28, 1.25, 0.27, 0.0)
+	CombatFx.sparks(fx, Vector3.UP * 0.46, away, STONE_FLASH, 13, 1.22, 38.0)
+
+
+## Всплеск на герое, которого Rock Star задел во время проката.
+static func roll_hit(target: Unit, rider: Unit = null) -> void:
+	if not is_instance_valid(target) or not target.is_inside_tree():
+		return
+	var caster := rider if is_instance_valid(rider) else null
+	var fx := Fx.make(target.get_parent(), Terrain.on_ground(target.global_position), 0.72, caster)
+	if fx == null:
+		return
+	fx.name = "RollHit"
+	var color := CombatFx.team_color(caster.team) if caster != null else STONE_FLASH
+	CombatFx.flash(fx, Vector3.UP * 0.89, color, 1.7, 2.55, 0.23)
+	CombatFx.sparks(fx, Vector3.UP * 0.75, Vector3.UP, STONE_FLASH, 15, 1.1, 150.0)
+	_scatter_chips(fx, 6, 0.9)
+
+
+class RollTrailFx extends Fx:
+	var rider: Hero
+	var _dust: GPUParticles3D
+	var _gravel: GPUParticles3D
+
+	func _ready() -> void:
+		rotation.y = rider.rotation.y
+		_dust = CombatFx.particles(self, RockStarFx._roll_dust_process,
+			CombatFx.glow_material(STONE_DUST, 1.36, "dot", true), CombatFx.quad(0.58), 22, 0.46, 0.0)
+		_gravel = CombatFx.particles(self, RockStarFx._roll_gravel_process,
+			RockStarFx._chip_material, RockStarFx._chip_mesh, 16, 0.39, 0.0)
+		for emitter in [_dust, _gravel]:
+			emitter.position = Vector3(0.0, 0.18, 0.51)
+			emitter.one_shot = false
+			emitter.emitting = true
+
+	func _process(_delta: float) -> void:
+		if not is_stopping() and is_instance_valid(rider):
+			rotation.y = rider.rotation.y
+
+	func stop(fade_time := 0.3, linger := 0.0) -> void:
+		super.stop(fade_time, maxf(linger, 0.46))
+
+	func _on_stop(_fade_time: float) -> void:
+		seen_by = Seen.FOG
+		for emitter in [_dust, _gravel]:
+			emitter.visible = visible
+			emitter.emitting = false
