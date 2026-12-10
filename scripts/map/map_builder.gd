@@ -93,10 +93,11 @@ func _load_baked() -> void:
 	baked.free()
 
 	tree_positions.clear()
-	for side in [&"Dawn", &"Dusk"]:
-		for tree: Node3D in get_node("Trees").get_node(NodePath(side)).get_children():
-			tree.position.y = Terrain.height_at(tree.position)
-			tree_positions.append(Vector3(tree.position.x, 0.0, tree.position.z))
+	for side: Node3D in get_node("Trees").get_children():
+		for tree: Node3D in side.get_children():
+			var p := side.transform * tree.position
+			tree.position.y += Terrain.height_at(p) - p.y
+			tree_positions.append(Vector3(p.x, 0.0, p.z))
 	_batch_trees(get_node("Trees"))
 
 	var region := get_node("Navigation") as NavigationRegion3D
