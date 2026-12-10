@@ -140,23 +140,27 @@ static func stun(p_source: Unit, p_duration: float) -> Modifier:
 
 static func silence(p_source: Unit, p_duration: float) -> Modifier:
 	return Modifier.new(&"silence", p_source, p_duration).named("Немота") \
-		.as_debuff(Color(0.6, 0.4, 1.0)).with_state(Unit.State.SILENCED)
+		.as_debuff(Color(0.6, 0.4, 1.0)).with_state(Unit.State.SILENCED) \
+		.with_fx(StatusFx.silence)
 
 
 static func root(p_source: Unit, p_duration: float) -> Modifier:
 	return Modifier.new(&"root", p_source, p_duration).named("Обездвиживание") \
-		.as_debuff(Color(0.4, 0.8, 0.3)).with_state(Unit.State.ROOTED)
+		.as_debuff(Color(0.4, 0.8, 0.3)).with_state(Unit.State.ROOTED) \
+		.with_fx(StatusFx.root)
 
 
 static func disarm(p_source: Unit, p_duration: float) -> Modifier:
 	return Modifier.new(&"disarm", p_source, p_duration).named("Обезоруживание") \
-		.as_debuff(Color(0.8, 0.5, 0.3)).with_state(Unit.State.DISARMED)
+		.as_debuff(Color(0.8, 0.5, 0.3)).with_state(Unit.State.DISARMED) \
+		.with_fx(StatusFx.disarm)
 
 
 ## move_percent: 0.3 = замедление бега на 30%; attack_speed: на сколько снизить скорость атаки.
 static func slow(p_source: Unit, p_duration: float, move_percent: float, attack_speed := 0.0) -> Modifier:
 	var modifier := Modifier.new(&"slow", p_source, p_duration).named("Замедление") \
-		.as_debuff(Color(0.4, 0.7, 1.0)).with_percent(Unit.Stat.MOVE_SPEED, -move_percent)
+		.as_debuff(Color(0.4, 0.7, 1.0)).with_percent(Unit.Stat.MOVE_SPEED, -move_percent) \
+		.with_fx(StatusFx.slow)
 	if attack_speed > 0.0:
 		modifier.with_bonus(Unit.Stat.ATTACK_SPEED, -attack_speed)
 	return modifier

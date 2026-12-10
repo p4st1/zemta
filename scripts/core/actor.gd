@@ -398,9 +398,11 @@ func _release_attack(target: Unit) -> void:
 	var damage := _compute_attack_damage(target)
 	var crit := _consume_crit()
 	if is_ranged:
-		Projectile.launch(self, target, projectile_speed, 0.0, DamageType.PHYSICAL,
+		var projectile := Projectile.launch(self, target, projectile_speed, 0.0, DamageType.PHYSICAL,
 			func(hit: Unit, _projectile: Projectile) -> void: _land_attack(hit, damage, crit),
 			projectile_color, 0.18, projectile_style)
+		if self is Fountain:
+			FountainFx.dress_shot(projectile)
 	else:
 		_land_attack(target, damage, crit)
 

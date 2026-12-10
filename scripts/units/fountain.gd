@@ -58,6 +58,7 @@ func _ready() -> void:
 	add_to_group("fountains")
 	Modifier.invulnerable(self).named("Неуязвимость фонтана").apply_to(self)
 	_build_visual()
+	FountainFx.zone(self, HEAL_RADIUS)
 
 
 func _physics_process(delta: float) -> void:
@@ -93,6 +94,7 @@ func _heal_allies(interval: float) -> void:
 		# Значок эффекта для интерфейса (сам эффект ничего не даёт — лечим выше).
 		var buff := Modifier.new(&"fountain_regen", self, interval * 2.0).named("Сила фонтана")
 		buff.icon_color = TEAM_WATER_COLORS[team]
+		buff.with_fx(FountainFx.regen)
 		buff.apply_to(unit)
 
 

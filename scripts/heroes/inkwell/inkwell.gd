@@ -236,7 +236,7 @@ class TentacleGrab extends Ability:
 		SoundFx.play(owner, SOUND_LASH)
 		_grip = Modifier.new(&"tentacle_grip", owner, get_value("duration")) \
 			.named("Объятия щупалец: не может двигаться").as_debuff(Color(0.6, 0.35, 0.75)) \
-			.with_state(Unit.State.ROOTED)
+			.with_state(Unit.State.ROOTED).with_fx(StatusFx.root)
 		_grip.icon = ICON_GRAB
 		_grip.apply_to(unit)
 		if not unit.modifiers.has(_grip):  # иммунитет к негативным эффектам
@@ -439,7 +439,8 @@ class InkCloudArea extends AreaEffect:
 				.named("Чернила: промах %d%%, скорость −%d%%" % [roundi(miss * 100.0), roundi(slow * 100.0)]) \
 				.as_debuff(Color(0.3, 0.24, 0.62)) \
 				.with_bonus(Unit.Stat.MISS_CHANCE, miss) \
-				.with_percent(Unit.Stat.MOVE_SPEED, -slow)
+				.with_percent(Unit.Stat.MOVE_SPEED, -slow) \
+				.with_fx(StatusFx.slow)
 			blind.icon = Inkwell.ICON_INK_CLOUD
 			blind.apply_to(unit)
 			# Промахиваются только те, кто атакует (Actor); у щупалец и т.п. сигнала нет.
@@ -533,6 +534,7 @@ class WrapAlly extends Ability:
 	func _on_damage_redirected(unit: Unit, amount: float, redirect_to: Unit) -> void:
 		if redirect_to == owner and amount > 0.0:
 			SoundFx.play(unit, Inkwell.SOUND_ABSORB)
+			InkwellFx.wrap_absorb(unit)
 
 	func _on_tick(_delta: float) -> void:
 		if ally == null:
@@ -576,6 +578,7 @@ class WrappedModifier extends Modifier:
 		named("Inkwell обвил: урон получает он")
 		icon_color = Color(0.55, 0.75, 0.9)
 		icon = ICON_WRAP
+		with_fx(InkwellFx.wrap)
 
 	func redirect_damage(_unit: Unit) -> Unit:
 		if source != null and is_instance_valid(source) and not source.is_dead:

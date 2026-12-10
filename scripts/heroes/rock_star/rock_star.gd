@@ -210,6 +210,7 @@ class HideModifier extends Modifier:
 		with_state(Unit.State.ROOTED)
 		with_state(Unit.State.DISARMED)
 		with_state(Unit.State.SILENCED)
+		with_fx(RockStarFx.hide_heal)
 
 	func tick(delta: float) -> void:
 		super(delta)
@@ -220,6 +221,7 @@ class HideModifier extends Modifier:
 		super(unit)
 		unit.order_stop()
 		SoundFx.play(unit, SOUND_HIDE_ENTER)
+		RockStarFx.hide_enter(unit)
 		# Прятаться умеет не только звезда: «Под камнем» может украсть Арья.
 		if unit.has_method("set_hidden"):
 			unit.set_hidden(true)
@@ -229,6 +231,7 @@ class HideModifier extends Modifier:
 		super(unit)
 		if not unit.is_dead:
 			SoundFx.play(unit, SOUND_HIDE_EXIT)
+			RockStarFx.hide_exit(unit)
 		if unit.has_method("set_hidden"):
 			unit.set_hidden(false)
 
@@ -316,6 +319,7 @@ class HeavyPokes extends Ability:
 			return
 		# Акцент звучит и на добивающем ударе, а замедлять мёртвого незачем.
 		SoundFx.play(owner, SOUND_HEAVY_HIT)
+		RockStarFx.heavy_hit(owner, target)
 		if Unit.is_valid_target(target):
 			Modifier.slow(owner, get_value("slow_duration"), get_value("slow") / 100.0).apply_to(target)
 
@@ -373,7 +377,7 @@ class RockRoll extends Ability:
 		var yaw := owner.rotation.y
 		direction = Vector3(-sin(yaw), 0.0, -cos(yaw))
 		_speed_modifier = Modifier.new(&"rock_roll", owner, _time_left + 0.5).named("Рок-н-ролл") \
-			.with_bonus(Unit.Stat.MOVE_SPEED, get_value("speed_bonus"))
+			.with_bonus(Unit.Stat.MOVE_SPEED, get_value("speed_bonus")).with_fx(RockStarFx.roll_trail)
 		_speed_modifier.apply_to(owner)
 		(owner as RockStar).set_rolling(true)
 		SoundFx.play(owner, SOUND_ROLL_START)
@@ -452,6 +456,7 @@ class RockRoll extends Ability:
 		_steer_point = null
 		(owner as RockStar).bounce_punch()
 		SoundFx.play(owner, SOUND_ROLL_BOUNCE)
+		RockStarFx.roll_bounce(closest, normal, owner)
 
 	func _try_attack() -> void:
 		var hero := owner as RockStar
@@ -485,8 +490,9 @@ func bounce_punch() -> void:
 
 
 ## На камне бьём не кулаком, а с налёта — свой звук столкновения.
-func _on_attack_landed_sound(_target: Unit, _damage: float) -> void:
+func _on_attack_landed_sound(target: Unit, _damage: float) -> void:
 	if is_rolling():
 		SoundFx.play(self, SOUND_ROLL_HIT)
+		RockStarFx.roll_hit(target, self)
 	else:
 		SoundFx.play(self, SOUND_HIT_RIGHT if model.strike_right else SOUND_HIT_LEFT)

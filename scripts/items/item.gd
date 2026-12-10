@@ -128,7 +128,7 @@ class HealingSalve extends Item:
 		var duration := get_value("duration")
 		RegenModifier.new(&"healing_salve", owner, duration).named(display_name) \
 			.with_periodic_heal(get_value("heal") / duration * RegenModifier.INTERVAL, RegenModifier.INTERVAL) \
-			.apply_to(owner)
+			.with_fx(ItemFx.salve).apply_to(owner)
 		var modifier := Modifier.find_on(owner, &"healing_salve")
 		if modifier != null:
 			modifier.icon_color = icon_color
@@ -157,7 +157,7 @@ class ManaTea extends Item:
 		var duration := get_value("duration")
 		RegenModifier.new(&"mana_tea", owner, duration).named(display_name) \
 			.with_periodic_mana(get_value("mana") / duration * RegenModifier.INTERVAL, RegenModifier.INTERVAL) \
-			.apply_to(owner)
+			.with_fx(ItemFx.tea).apply_to(owner)
 		var modifier := Modifier.find_on(owner, &"mana_tea")
 		if modifier != null:
 			modifier.icon_color = icon_color
@@ -313,4 +313,6 @@ class RegenModifier extends Modifier:
 		if amount <= 0.0 or attacker == null or not is_instance_valid(attacker):
 			return
 		if attacker.is_enemy_of(unit) and (attacker is Hero or attacker.kind == Unit.Kind.BUILDING):
+			# Сбитое лечение гаснет сразу, а не плавно, как по времени.
+			ItemFx.interrupt(fx)
 			expire()

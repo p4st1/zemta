@@ -200,6 +200,7 @@ func _on_death(killer: Unit) -> void:
 	super(killer)
 	_protection = null
 	remove_from_group("units")
+	BuildingFx.collapse(self)
 	_show_ruins()
 
 

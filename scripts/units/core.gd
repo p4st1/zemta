@@ -93,6 +93,7 @@ func _update_protection() -> void:
 func _on_death(_killer: Unit) -> void:
 	_protection = null
 	remove_from_group("units")
+	BuildingFx.collapse(self)
 	_shatter()
 	destroyed.emit(team)
 
