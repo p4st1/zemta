@@ -4,9 +4,11 @@ extends RefCounted
 ##   brain() — запасной мозг W над головой цели.
 ##   heavy_hit() — каменная крошка и удар по земле при срабатывании E.
 ##   roll_trail(), roll_bounce(), roll_hit() — пыль, отскок и удар с камня для R.
+##   hide_enter(), hide_exit(), hide_heal() — появление камня, выход и лечение Q.
 
 const STONE_DUST := Color(0.82, 0.63, 0.46, 0.73)
 const STONE_FLASH := Color(1.0, 0.74, 0.49)
+const HIDE_HEAL_COLOR := Color(0.58, 0.98, 0.58)
 
 static var _chip_mesh: SphereMesh
 static var _chip_material: StandardMaterial3D
@@ -205,3 +207,67 @@ class RollTrailFx extends Fx:
 		for emitter in [_dust, _gravel]:
 			emitter.visible = visible
 			emitter.emitting = false
+
+
+## Камень встаёт на землю: пыль выбрасывается наружу низко над землёй.
+static func hide_enter(hero: Unit) -> void:
+	_hide_burst(hero, true)
+
+
+## Камень раскрывается: вверх летят комья, по земле расходится свет.
+static func hide_exit(hero: Unit) -> void:
+	_hide_burst(hero, false)
+
+
+static func _hide_burst(hero: Unit, entering: bool) -> void:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return
+	var fx := Fx.make(hero.get_parent(), Terrain.on_ground(hero.global_position), 0.76, hero)
+	if fx == null:
+		return
+	fx.name = "HideEnter" if entering else "HideExit"
+	_stone_dust(fx, 17 if entering else 11, 0.57, 0.73)
+	_scatter_chips(fx, 8, 1.0 if entering else 1.45)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.11, CombatFx.team_color(hero.team),
+		0.56, 1.36 if entering else 1.59, 0.36, 0.0)
+	if not entering:
+		CombatFx.flash(fx, Vector3.UP * 0.70, STONE_FLASH, 1.25, 2.0, 0.18)
+
+
+## Лечение остаётся у основания камня, пока действует модификатор.
+static func hide_heal(hero: Unit) -> Fx:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return null
+	var fx := HideHealFx.new()
+	fx.team_color = CombatFx.team_color(hero.team)
+	if fx.place_on(hero) == null:
+		return null
+	fx.name = "HideHeal"
+	return fx
+
+
+class HideHealFx extends Fx:
+	var team_color := Color.WHITE
+	var _aura: Node3D
+
+	func _ready() -> void:
+		_aura = Node3D.new()
+		add_child(_aura)
+		var rim := CombatFx.part(_aura, CombatFx.plane(),
+			CombatFx.glow_material(team_color, 1.25, "ring"), Vector3.UP * 0.10)
+		rim.scale = Vector3.ONE * 2.43
+		var glint := CombatFx.glow_material(HIDE_HEAL_COLOR, 2.1, "star", true)
+		for i in 4:
+			var angle := TAU * float(i) / 4.0
+			var star := CombatFx.part(_aura, CombatFx.quad(0.42), glint,
+				Vector3(cos(angle) * 1.06, 0.25, sin(angle) * 1.06))
+			var rise := star.create_tween().set_loops().set_parallel()
+			rise.tween_property(star, "position:y", 0.91, 0.88).from(0.25).set_delay(i * 0.13)
+			rise.tween_method(func(alpha: float) -> void: star.set_instance_shader_parameter("fade", alpha),
+				1.0, 0.0, 0.48).set_delay(i * 0.13 + 0.4)
+
+	func _on_stop(fade_time: float) -> void:
+		_aura.visible = visible
+		seen_by = Seen.FOG
+		_aura.create_tween().tween_property(_aura, "scale", Vector3.ONE * 0.05, fade_time) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
