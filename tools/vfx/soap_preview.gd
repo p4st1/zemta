@@ -1,15 +1,5 @@
-extends SceneTree
+extends "res://tools/vfx/match_preview.gd"
 ## Стенд «Мыла» на игровой карте. Запуск и параметры описаны в отчёте VFX-01.
-
-const MATCH := preload("res://scenes/main.tscn")
-const TERRAIN_POINTS := {
-	"high": Vector3(-48.0, 0.0, 48.0),
-	"river": Vector3.ZERO,
-}
-
-var _game: Game
-var _source: Hero
-var _target: Hero
 
 
 func _initialize() -> void:
@@ -19,38 +9,12 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var in_river := "--river" in args
-	var center: Vector3 = TERRAIN_POINTS["river" if in_river else "high"]
-	_game = MATCH.instantiate() as Game
-	_game.chosen_hero = "tyler"
-	_game.chosen_enemies = ["arya"]
-	root.add_child(_game)
-	current_scene = _game
-	if not _game.is_map_ready:
-		await _game.map_ready
-	_source = _game.player_hero
-	_target = _game.enemy_hero
-	_game.set_physics_process(false)
-	_game.match_time = 30.0
-	_game.creep_spawner.enabled = false
-	for tower in _game.towers:
-		tower.set_physics_process(false)
-	for fountain: Fountain in _game.fountains.values():
-		fountain.set_physics_process(false)
-	_game.camera_rig.edge_pan_enabled = false
-	_game.camera_rig.focus_on(center)
-	_game.camera_rig.set_height(18.0)
-	_source.global_position = Terrain.on_ground(center + Vector3(-3.2, 0.0, 0.0))
-	_target.global_position = Terrain.on_ground(center + Vector3(3.2, 0.0, 0.0))
-	await create_timer(0.35).timeout
+	await _start_match("tyler", "arya", RIVER if in_river else PLATEAU)
 	if "--check" in args:
 		await _check(in_river)
 		return
-	var capture := ""
-	for arg in args:
-		if arg.begins_with("--capture="):
-			capture = arg.trim_prefix("--capture=")
-	while _game.screen_fx.get_black_alpha() > 0.0:
-		await process_frame
+	var capture := _arg_value("--capture=")
+	await _wait_for_screen()
 	while true:
 		_apply_mark(_target, _source, 2.8)
 		await create_timer(0.5).timeout
@@ -59,12 +23,7 @@ func _run() -> void:
 			if in_river:
 				await shot.tree_exited
 			await create_timer(0.12 if in_river else 0.18).timeout
-			await RenderingServer.frame_post_draw
-			var image := root.get_texture().get_image()
-			image.resize(768, 432, Image.INTERPOLATE_LANCZOS)
-			var result := image.save_png(capture)
-			print("VFX-01: screenshot %s (%s)" % [capture, error_string(result)])
-			quit(0 if result == OK else 1)
+			await _capture(capture)
 			return
 		await create_timer(2.6).timeout
 
@@ -137,10 +96,3 @@ func _check(in_river: bool) -> void:
 			return
 	print("VFX-01: OK (%s, fog=%s)" % ["river" if in_river else "high ground", _game.fog != null])
 	quit()
-
-
-func _expect(condition: bool, message: String) -> bool:
-	if not condition:
-		push_error("VFX-01: " + message)
-		quit(1)
-	return condition

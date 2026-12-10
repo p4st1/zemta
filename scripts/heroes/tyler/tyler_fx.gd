@@ -4,14 +4,18 @@ extends RefCounted
 ##   show_bottle() — бутылка Брепси Q над головой цели;
 ##   NitroFx, nitro() — заряд Нитроглицерина W (видят только союзники).
 ##   soap_mark(), dress_soap(), soap_impact() — метка, брусок и пена для E.
+##   duel_vanish(), duel_marker(), duel_return() — эффекты ухода с карты и возврата для R.
 
 const FOAM_COLOR := Color(1.0, 0.93, 0.96)
 const SOAP_ACCENT := Color(0.98, 0.43, 0.62)
+const DUEL_BORDER := Color(0.72, 0.25, 0.39)
+const DUEL_FLASH := Color(1.0, 0.78, 0.63)
 
 static var _soap_mesh: BoxMesh
 static var _stamp_mesh: BoxMesh
 static var _soap_material: StandardMaterial3D
 static var _bubble_trail: ParticleProcessMaterial
+static var _duel_smoke: ParticleProcessMaterial
 
 
 ## Бутылка взлетает над головой цели, кружится и тает.
@@ -58,7 +62,7 @@ static func soap_mark(unit: Unit, caster: Unit = null) -> Fx:
 	fx.name = "SoapMark"
 	fx.radius = unit.collision_radius + 0.5
 	var team := caster.team if is_instance_valid(caster) else MapLayout.get_enemy_team(unit.team)
-	fx.team_color = _soap_team_color(team)
+	fx.team_color = _team_color(team)
 	return fx.place_on(unit)
 
 
@@ -82,7 +86,7 @@ static func dress_soap(projectile: Projectile) -> void:
 	bar.name = "Bar"
 	fx.add_child(bar)
 	CombatFx.part(bar, _soap_mesh, _soap_material)
-	var team_color := _soap_team_color(fx.source.team) if is_instance_valid(fx.source) else FOAM_COLOR
+	var team_color := _team_color(fx.source.team) if is_instance_valid(fx.source) else FOAM_COLOR
 	var stamp := CombatFx.glow_material(team_color, 1.0)
 	for x in [-0.105, 0.0, 0.105]:
 		CombatFx.part(bar, _stamp_mesh, stamp, Vector3(x, 0.126, 0.0))
@@ -105,7 +109,7 @@ static func soap_impact(projectile: Projectile) -> void:
 	if fx == null:
 		return
 	fx.name = "SoapImpact"
-	var team_color := _soap_team_color(fx.source.team) if is_instance_valid(fx.source) else SOAP_ACCENT
+	var team_color := _team_color(fx.source.team) if is_instance_valid(fx.source) else SOAP_ACCENT
 	CombatFx.flash(fx, Vector3.ZERO, team_color, 1.05, 2.1, 0.19)
 	var bubble_mesh := CombatFx.quad(1.0)
 	var froth := CombatFx.glow_material(FOAM_COLOR, 1.25, "dot", true)
@@ -155,8 +159,116 @@ static func _bubble_material() -> ShaderMaterial:
 	return CombatFx.glow_material(FOAM_COLOR, 1.55, "ring", true)
 
 
-static func _soap_team_color(team: Unit.Team) -> Color:
+static func _team_color(team: Unit.Team) -> Color:
 	return Color(0.40, 0.85, 0.40) if team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
+
+
+## Вспышка стягивается в точку, оставляя дым на месте ушедшего героя.
+static func duel_vanish(hero: Hero) -> void:
+	var fx := _duel_burst(hero, "DuelVanish")
+	if fx == null:
+		return
+	var team_color := _team_color(hero.team)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.10, team_color, 1.28, 0.25, 0.32, 0.0)
+	CombatFx.flash(fx, Vector3.UP * 0.85, DUEL_FLASH, 1.7, 3.0, 0.22)
+	CombatFx.particles(fx, _duel_smoke_process(),
+		CombatFx.glow_material(Color(0.58, 0.29, 0.39, 0.7), 1.7, "dot", true),
+		CombatFx.quad(0.95), 22, 0.72, 0.86).position.y = 0.34
+
+
+## Метка на точке ухода. Не следует за героем и остаётся видимой в тумане.
+static func duel_marker(hero: Hero) -> Fx:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return null
+	var fx := DuelMarkerFx.new()
+	fx.name = "DuelMarker"
+	fx.seen_by = Fx.Seen.ALWAYS
+	fx.team_color = _team_color(hero.team)
+	return fx.place(hero.get_parent(), Terrain.on_ground(hero.global_position))
+
+
+## Тёплая вспышка раскрывается от ног вверх, расходятся два кольца.
+static func duel_return(hero: Hero) -> void:
+	var fx := _duel_burst(hero, "DuelReturn")
+	if fx == null:
+		return
+	var team_color := _team_color(hero.team)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.10, DUEL_FLASH, 0.35, 1.65, 0.42, 0.0)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.12, team_color, 0.4, 1.3, 0.47, 0.10)
+	CombatFx.flash(fx, Vector3.UP * 0.55, DUEL_FLASH, 1.6, 3.1, 0.23)
+	var beam := CombatFx.part(fx, CombatFx.beam_mesh(),
+		CombatFx.glow_material(team_color, 1.65, "beam"), Vector3.UP * 0.85)
+	beam.scale = Vector3(0.52, 0.42, 0.52)
+	beam.create_tween().tween_property(beam, "scale:y", 0.85, 0.27).set_ease(Tween.EASE_OUT)
+	CombatFx.fade(beam, 0.25, 0.05)
+	CombatFx.particles(fx, CombatFx.rising_process(),
+		CombatFx.glow_material(DUEL_FLASH, 1.8, "star", true), CombatFx.quad(0.24), 22, 0.64, 0.85)
+
+
+static func _duel_burst(hero: Hero, fx_name: String) -> Fx:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return null
+	var fx := Fx.make(hero.get_parent(), Terrain.on_ground(hero.global_position), 0.93, hero)
+	if fx != null:
+		fx.name = fx_name
+	return fx
+
+
+static func _duel_smoke_process() -> ParticleProcessMaterial:
+	if _duel_smoke != null:
+		return _duel_smoke
+	_duel_smoke = ParticleProcessMaterial.new()
+	_duel_smoke.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	_duel_smoke.emission_sphere_radius = 0.45
+	_duel_smoke.direction = Vector3.UP
+	_duel_smoke.spread = 66.0
+	_duel_smoke.gravity = Vector3.UP * 0.44
+	_duel_smoke.initial_velocity_min = 0.65
+	_duel_smoke.initial_velocity_max = 2.2
+	_duel_smoke.scale_min = 0.60
+	_duel_smoke.scale_max = 1.25
+	var opacity := Gradient.new()
+	opacity.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = opacity
+	_duel_smoke.color_ramp = ramp
+	return _duel_smoke
+
+
+## Низкий ринг с крестом и четырьмя стойками. Время жизни задаёт FightClub.
+class DuelMarkerFx extends Fx:
+	const HALF_SIDE := 0.96
+	var team_color := Color.WHITE
+	var _ring: Node3D
+	static var _bar_mesh: BoxMesh
+
+	func _ready() -> void:
+		if _bar_mesh == null:
+			_bar_mesh = BoxMesh.new()
+			_bar_mesh.size = Vector3.ONE
+		_ring = Node3D.new()
+		add_child(_ring)
+		var cross := CombatFx.glow_material(DUEL_BORDER, 2.25, "streak")
+		for angle in [-PI * 0.25, PI * 0.25]:
+			var stroke := CombatFx.part(_ring, CombatFx.plane(), cross, Vector3.UP * 0.10)
+			stroke.scale = Vector3(0.37, 1.0, 1.86)
+			stroke.rotation.y = angle
+		var corners := CombatFx.glow_material(team_color, 1.95)
+		var rope := CombatFx.glow_material(DUEL_BORDER, 1.45)
+		for x in [-HALF_SIDE, HALF_SIDE]:
+			for z in [-HALF_SIDE, HALF_SIDE]:
+				var post := CombatFx.part(_ring, _bar_mesh, corners, Vector3(x, 0.23, z))
+				post.scale = Vector3(0.16, 0.42, 0.16)
+			var across := CombatFx.part(_ring, _bar_mesh, rope, Vector3(0.0, 0.28, x))
+			across.scale = Vector3(HALF_SIDE * 2.0, 0.065, 0.065)
+			var along := CombatFx.part(_ring, _bar_mesh, rope, Vector3(x, 0.28, 0.0))
+			along.scale = Vector3(0.065, 0.065, HALF_SIDE * 2.0)
+		_ring.create_tween().tween_property(_ring, "scale", Vector3.ONE, 0.28) \
+			.from(Vector3(0.7, 0.15, 0.7)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+	func _on_stop(fade_time: float) -> void:
+		_ring.create_tween().tween_property(_ring, "scale", Vector3(0.4, 0.03, 0.4), fade_time) \
+			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 
 
 ## Низкая метка: розовые стрелки указывают внутрь, пузырьки поднимаются по краям.
