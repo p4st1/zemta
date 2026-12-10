@@ -3,6 +3,10 @@ extends RefCounted
 ## Эффекты Арьи (только картинка; логика — в Arya):
 ##   dress_dagger() — снаряд атаки в виде кувыркающегося кинжала (крит — крупный и красный);
 ##   heal_flash()   — вспышка лечения волкодава на хозяине.
+##   wolf_summon(), wolf_leave() — появление, уход и гибель волкодава.
+
+const WOLF_MIST := Color(0.65, 0.79, 0.93)
+const WOLF_DEATH := Color(0.89, 0.54, 0.31)
 
 
 ## Шарик-снаряд превращаем в кувыркающийся кинжал (усиленный — крупный и красный).
@@ -46,3 +50,60 @@ static func heal_flash(master: Hero) -> void:
 	tween.tween_property(ring, "scale", Vector3.ONE * 0.4, 0.6)
 	tween.tween_property(material, "albedo_color:a", 0.0, 0.6)
 	tween.chain().tween_callback(ring.queue_free)
+
+
+## Холодная дымка собирается вокруг нового волкодава, от земли расходится кольцо.
+static func wolf_summon(wolf: Unit) -> void:
+	var fx := _wolf_burst(wolf, "WolfSummon", 0.95)
+	if fx == null:
+		return
+	var team_color := _wolf_team_color(wolf)
+	CombatFx.ground_ring(fx, Vector3.UP * 0.12, team_color, 0.34, 1.15, 0.5, 0.02)
+	CombatFx.flash(fx, Vector3.UP * 0.4, WOLF_MIST, 1.65, 2.45, 0.33)
+	_wolf_mist(fx, 16, 0.60, 0.74)
+	var light := CombatFx.part(fx, CombatFx.beam_mesh(),
+		CombatFx.glow_material(WOLF_MIST, 1.35, "beam"), Vector3.UP * 0.57)
+	light.scale = Vector3(0.50, 0.5, 0.50)
+	light.create_tween().tween_property(light, "scale", Vector3(0.18, 0.66, 0.18), 0.5) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	CombatFx.fade(light, 0.35, 0.12)
+
+
+## По времени волкодав растворяется в дымке. При гибели сохраняется анимация падения.
+static func wolf_leave(wolf: Unit, killed: bool) -> void:
+	var fx := _wolf_burst(wolf, "WolfDeath" if killed else "WolfLeave", 1.0)
+	if fx == null:
+		return
+	var team_color := _wolf_team_color(wolf)
+	if killed:
+		CombatFx.flash(fx, Vector3.UP * 0.55, WOLF_DEATH, 1.3, 2.9, 0.15)
+		CombatFx.ground_ring(fx, Vector3.UP * 0.10, team_color, 0.45, 0.95, 0.24, 0.0)
+		CombatFx.sparks(fx, Vector3.UP * 0.45, Vector3.UP, WOLF_DEATH, 14, 1.15, 145.0)
+		return
+	CombatFx.ground_ring(fx, Vector3.UP * 0.10, team_color, 1.08, 0.35, 0.53, 0.0)
+	_wolf_mist(fx, 22, 0.78, 0.52)
+	var visual := wolf.get_node_or_null("Visual") as Node3D
+	if visual == null:
+		return
+	var dissolve := visual.create_tween().set_parallel()
+	for child in visual.find_children("*", "MeshInstance3D", true, false):
+		dissolve.tween_property(child, "transparency", 1.0, 0.68).set_trans(Tween.TRANS_SINE)
+
+
+static func _wolf_burst(wolf: Unit, fx_name: String, life: float) -> Fx:
+	if not is_instance_valid(wolf) or not wolf.is_inside_tree():
+		return null
+	var fx := Fx.make(wolf.get_parent(), Terrain.on_ground(wolf.global_position), life, wolf)
+	if fx != null:
+		fx.name = fx_name
+	return fx
+
+
+static func _wolf_mist(fx: Fx, amount: int, duration: float, burst: float) -> void:
+	var fog := CombatFx.particles(fx, CombatFx.rising_process(),
+		CombatFx.glow_material(WOLF_MIST, 1.55, "dot", true), CombatFx.quad(0.48), amount, duration, burst)
+	fog.position.y = 0.26
+
+
+static func _wolf_team_color(wolf: Unit) -> Color:
+	return Color(0.40, 0.85, 0.40) if wolf.team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
