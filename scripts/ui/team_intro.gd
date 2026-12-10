@@ -30,7 +30,7 @@ const HERO_TIME := 0.5
 const HERO_STAGGER := 0.2
 const TEAM_HOLD := 2.0
 
-var menu: MainMenu
+var menu: MenuKit
 var dawn: Array = []
 var dusk: Array = []
 
@@ -46,7 +46,7 @@ var _sequence: Tween = null
 var _done := false
 
 
-func _init(p_menu: MainMenu, p_dawn: Array, p_dusk: Array) -> void:
+func _init(p_menu: MenuKit, p_dawn: Array, p_dusk: Array) -> void:
 	menu = p_menu
 	dawn = p_dawn
 	dusk = p_dusk
@@ -185,7 +185,7 @@ func _build_scene() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(40, 40)
 	floor_mesh.mesh = plane
-	floor_mesh.material_override = MainMenu._material(Color(0.05, 0.05, 0.055), 1.0)
+	floor_mesh.material_override = MenuKit._material(Color(0.05, 0.05, 0.055), 1.0)
 	viewport.add_child(floor_mesh)
 	viewport.add_child(menu._make_embers())
 
@@ -254,7 +254,7 @@ func _add_pedestal(base: Vector3, color: Color, filled: bool) -> void:
 	cylinder.height = PEDESTAL_HEIGHT
 	cylinder.radial_segments = 40
 	pedestal.mesh = cylinder
-	pedestal.material_override = MainMenu._material(
+	pedestal.material_override = MenuKit._material(
 		Color(0.14, 0.13, 0.13) if filled else Color(0.08, 0.08, 0.085), 0.9)
 	pedestal.position = base + Vector3(0.0, PEDESTAL_HEIGHT * 0.5, 0.0)
 	_slots_root.add_child(pedestal)
@@ -265,19 +265,19 @@ func _add_pedestal(base: Vector3, color: Color, filled: bool) -> void:
 	torus.rings = 48
 	ring.mesh = torus
 	var ring_color := color if filled else Color(0.22, 0.22, 0.23)
-	ring.material_override = MainMenu._material(ring_color, 0.4, ring_color * (0.9 if filled else 0.15))
+	ring.material_override = MenuKit._material(ring_color, 0.4, ring_color * (0.9 if filled else 0.15))
 	ring.position = base + Vector3(0.0, PEDESTAL_HEIGHT, 0.0)
 	_slots_root.add_child(ring)
 
 
 func _name_label(hero_name: String, tag: String, is_player: bool, color: Color) -> Label:
-	var label := menu._label("%s\n%s" % [hero_name, tag], 20, MainMenu.COLOR_TEXT, menu._title_font)
+	var label := menu._label("%s\n%s" % [hero_name, tag], 20, MenuKit.COLOR_TEXT, menu._title_font)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.custom_minimum_size = Vector2(240.0, 0.0)
 	label.size = Vector2(240.0, 56.0)
 	label.add_theme_constant_override("line_spacing", -2)
 	if is_player:
-		label.add_theme_color_override("font_color", MainMenu.COLOR_GOLD)
+		label.add_theme_color_override("font_color", MenuKit.COLOR_GOLD)
 	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	label.add_theme_constant_override("outline_size", 4)
 	return label
