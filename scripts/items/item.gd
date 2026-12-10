@@ -48,6 +48,14 @@ static func create(item_id: StringName) -> Item:
 	return null
 
 
+## Сколько золота вернёт продажа count зарядов (у расходников; -1 — всех оставшихся):
+## в матче — половина цены, full_refund — полная (стартовый закуп до матча, StrategyShop).
+func get_sell_price(count := -1, full_refund := false) -> int:
+	var units := (charges if count < 0 else count) if is_consumable else 1
+	var total := price * maxi(units, 0)
+	return total if full_refund else int(total * 0.5)
+
+
 ## Тратит один заряд расходника; последний — предмет пропадает из инвентаря.
 func use_charge() -> void:
 	if not is_consumable:

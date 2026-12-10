@@ -187,7 +187,7 @@ func _sell(index: int) -> void:
 	if slot == null or slot["bought"] <= 0:
 		return
 	var item: Item = slot["item"]
-	gold += item.price * slot["bought"]
+	gold += item.get_sell_price(slot["bought"], true)
 	slot["charges"] -= slot["bought"]
 	slot["bought"] = 0
 	if slot["charges"] <= 0:
@@ -223,7 +223,7 @@ func _describe_slot(index: int) -> void:
 	if slot == null:
 		_detail_label.text = "Пустой слот"
 	elif slot["bought"] > 0:
-		_detail_label.text = "%s — продать за %d" % [slot["item"].display_name, slot["item"].price * slot["bought"]]
+		_detail_label.text = "%s — продать за %d" % [slot["item"].display_name, slot["item"].get_sell_price(slot["bought"], true)]
 	else:
 		_detail_label.text = "%s — есть у героя с начала матча" % slot["item"].display_name
 	_detail_label.add_theme_color_override("font_color", MenuKit.COLOR_DIM)

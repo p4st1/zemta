@@ -14,6 +14,10 @@ extends Control
 ##
 ## Оформление — как в главном меню: тёмные плашки со скошенными углами и золотистой каймой.
 ## Клик по способности = нажатие её клавиши, Ctrl+клик — изучить.
+##
+## Сумка: клик по предмету — применить; перетащить на другой слот — переложить (занятый —
+## поменять местами); ПКМ — меню «Продать» (ItemMenu). Продать можно и перетащив предмет
+## в открытый магазин (ShopPanel). Продажа — только у лавки (Hero.get_sell_error).
 
 const PANEL_SIZE := Vector2(852.0, 146.0)
 ## Скос верхних углов панели.
@@ -50,6 +54,8 @@ const BUFF_SIZE := 28.0
 const MESSAGE_TIME := 2.2
 const MESSAGE_FADE := 0.5
 const TOOLTIP_WIDTH := 340.0
+## Метка данных перетаскивания предмета из сумки (см. item_drag_slot).
+const ITEM_DRAG_KIND := &"hero_item"
 
 const COLOR_PANEL := Color(0.045, 0.05, 0.06, 0.94)
 const COLOR_PANEL_TOP := Color(0.09, 0.09, 0.10, 0.94)
@@ -101,6 +107,8 @@ var _slots: Array[AbilitySlot] = []
 var _hovered_slot := -1
 var _item_slots: Array[ItemSlot] = []
 var _hovered_item := -1
+## Меню предмета по ПКМ («Продать»).
+var _item_menu: ItemMenu = null
 var _message := ""
 var _message_time := 0.0
 
@@ -172,6 +180,12 @@ func _ready() -> void:
 		_panel.add_child(item_slot)
 		_item_slots.append(item_slot)
 
+	_item_menu = ItemMenu.new()
+	_item_menu.name = "ItemMenu"
+	_item_menu.hud = self
+	_item_menu.visible = false
+	add_child(_item_menu)
+
 
 ## Подпись клавиши способности (из настроек): «Q», «W»…
 static func ability_key(index: int) -> String:
@@ -194,6 +208,20 @@ func _on_selection_changed(unit: Unit) -> void:
 	shown = unit
 	_hovered_slot = -1
 	_hovered_item = -1
+	close_item_menu()
+
+
+## Меню предмета закрывается кликом мимо него и по Esc.
+func _input(event: InputEvent) -> void:
+	if _item_menu == null or not _item_menu.visible:
+		return
+	var click := event as InputEventMouseButton
+	if click != null and click.pressed and not _item_menu.get_global_rect().has_point(click.position):
+		close_item_menu()
+	var key := event as InputEventKey
+	if key != null and key.pressed and key.physical_keycode == KEY_ESCAPE:
+		close_item_menu()
+		get_viewport().set_input_as_handled()
 
 
 ## Клик по портрету, пока выбран чужой юнит, — снова свой герой.
@@ -225,6 +253,11 @@ func _process(delta: float) -> void:
 	for item_slot in _item_slots:
 		item_slot.visible = shown_hero() != null
 		item_slot.queue_redraw()
+	if _item_menu.visible:
+		if not is_own_shown() or hero.get_item(_item_menu.slot) != _item_menu.item:
+			close_item_menu()
+		else:
+			_item_menu.queue_redraw()
 	queue_redraw()
 
 
@@ -248,6 +281,50 @@ func _layout_slots() -> void:
 func on_item_clicked(slot: int) -> void:
 	if controller != null and is_own_shown():
 		controller.use_item(slot)
+
+
+## Номер слота сумки, если data — перетаскиваемый предмет героя owner (иначе -1).
+static func item_drag_slot(data: Variant, owner: Hero) -> int:
+	if data is Dictionary and data.get("kind") == ITEM_DRAG_KIND and data.get("hero") == owner:
+		return data["slot"]
+	return -1
+
+
+## Можно ли тащить предмет из слота: только свой герой и только непустой слот.
+func can_drag_item(slot: int) -> bool:
+	return hero != null and is_own_shown() and hero.get_item(slot) != null
+
+
+## Предмет из слота from бросили на слот to (из ItemSlot).
+func on_item_dropped(from: int, to: int) -> void:
+	if hero != null and is_own_shown():
+		hero.swap_items(from, to)
+
+
+## ПКМ по слоту предмета: меню «Продать» над слотом.
+func open_item_menu(slot: int) -> void:
+	if hero == null or not is_own_shown() or hero.get_item(slot) == null:
+		close_item_menu()
+		return
+	_item_menu.open(slot, hero.get_item(slot), _item_slots[slot].get_global_rect())
+
+
+func close_item_menu() -> void:
+	if _item_menu != null:
+		_item_menu.visible = false
+
+
+## Кнопка «Продать» в меню предмета. Вдали от лавки — только сообщение, меню остаётся.
+func sell_from_menu(slot: int) -> void:
+	if controller != null and controller.sell_item(slot) > 0:
+		close_item_menu()
+
+
+## Как продать предмет из сумки и за сколько — строка подсказки [текст, размер, цвет].
+func sell_hint(item: Item) -> Array:
+	if hero.is_in_shop_range():
+		return ["ПКМ или перетащить в магазин — продать за %d золота" % item.get_sell_price(), 11, COLOR_GOLD]
+	return ["Продать за %d золота можно только у лавки (ПКМ)" % item.get_sell_price(), 11, COLOR_DIM]
 
 
 ## Нажатие на значок способности (из AbilitySlot).
@@ -320,7 +397,8 @@ func _draw() -> void:
 		return
 	if _hovered_slot >= 0:
 		_draw_tooltip(viewed.get_ability(_hovered_slot), _slots[_hovered_slot])
-	elif _hovered_item >= 0 and viewed.get_item(_hovered_item) != null:
+	elif _hovered_item >= 0 and viewed.get_item(_hovered_item) != null and not get_viewport().gui_is_dragging() \
+			and not (_item_menu.visible and _item_menu.slot == _hovered_item):
 		_draw_item_tooltip(viewed.get_item(_hovered_item), _item_slots[_hovered_item])
 
 
@@ -553,6 +631,9 @@ func _draw_item_tooltip(item: Item, slot: Control) -> void:
 		lines.append(["Клавиша %s или клик, затем точка на земле или мини-карте" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
 	else:
 		lines.append(["Клавиша %s или клик — применить" % (slot as ItemSlot).item_key(), 11, COLOR_DIM])
+	if is_own_shown():
+		lines.append(["Перетащить на другой слот — переложить", 11, COLOR_DIM])
+		lines.append(sell_hint(item))
 	_draw_tooltip_box(title, lines, slot)
 
 
@@ -1042,9 +1123,13 @@ class AbilitySlot extends Control:
 		draw_colored_polygon(points, Color(0, 0, 0, 0.65))
 
 ## Слот инвентаря: значок предмета, число штук, клавиша, перезарядка.
+## Клик (отпускание ЛКМ без перетаскивания) — применить, ЛКМ с протяжкой — перетащить
+## на другой слот или в магазин, ПКМ — меню «Продать».
 class ItemSlot extends Control:
 	var hud: HeroHud = null
 	var slot := 0
+	## ЛКМ нажата на этом слоте и перетаскивание не началось — отпускание = клик.
+	var _pressed := false
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -1052,10 +1137,52 @@ class ItemSlot extends Control:
 	func item_key() -> String:
 		return Settings.key_name(PlayerController.ITEM_ACTIONS[slot])
 
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_DRAG_BEGIN:
+			_pressed = false
+
 	func _gui_input(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			hud.on_item_clicked(slot)
+		var click := event as InputEventMouseButton
+		if click == null:
+			return
+		if click.button_index == MOUSE_BUTTON_LEFT:
+			if click.pressed:
+				_pressed = true
+			elif _pressed:
+				_pressed = false
+				if Rect2(Vector2.ZERO, size).has_point(click.position):
+					hud.on_item_clicked(slot)
 			accept_event()
+		elif click.button_index == MOUSE_BUTTON_RIGHT and click.pressed:
+			hud.open_item_menu(slot)
+			accept_event()
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		if not hud.can_drag_item(slot):
+			return null
+		hud.close_item_menu()
+		var preview := ItemDragPreview.new()
+		preview.item = hud.hero.get_item(slot)
+		preview.box_size = size
+		set_drag_preview(preview)
+		return {"kind": HeroHud.ITEM_DRAG_KIND, "hero": hud.hero, "slot": slot}
+
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		return hud.is_own_shown() and HeroHud.item_drag_slot(data, hud.hero) >= 0
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		hud.on_item_dropped(HeroHud.item_drag_slot(data, hud.hero), slot)
+
+	## Над этим слотом сейчас держат перетаскиваемый предмет.
+	func is_drop_target() -> bool:
+		var viewport := get_viewport()
+		return viewport.gui_is_dragging() and HeroHud.item_drag_slot(viewport.gui_get_drag_data(), hud.hero) >= 0 \
+				and get_global_rect().has_point(get_global_mouse_position())
+
+	## Из этого слота сейчас тащат предмет.
+	func is_drag_source() -> bool:
+		var viewport := get_viewport()
+		return viewport.gui_is_dragging() and HeroHud.item_drag_slot(viewport.gui_get_drag_data(), hud.hero) == slot
 
 	func _draw() -> void:
 		var hero := hud.shown_hero()
@@ -1066,6 +1193,8 @@ class ItemSlot extends Control:
 		# Пустой слот — только «гнездо», его рисует панель.
 		if item != null:
 			item.draw_icon(self, rect)
+			if hud.is_own_shown() and is_drag_source():
+				draw_rect(rect, Color(0.02, 0.02, 0.03, 0.75))
 			if item.is_on_cooldown():
 				draw_rect(Rect2(0, 0, size.x, size.y * item.get_cooldown_fraction()), Color(0, 0, 0, 0.6))
 			draw_rect(rect, HeroHud.COLOR_PANEL_EDGE.lightened(0.2), false, 1.5)
@@ -1080,6 +1209,103 @@ class ItemSlot extends Control:
 		draw_rect(Rect2(1, 1, key_width, 13), Color(0, 0, 0, 0.6))
 		draw_string(hud._font, Vector2(3, 12), key_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10,
 				Color(1, 1, 1, 0.85 if item != null else 0.4))
+		if hud.is_own_shown() and is_drop_target():
+			draw_rect(rect.grow(-1.0), HeroHud.COLOR_GOLD, false, 2.0)
+
+
+## Значок предмета под курсором, пока его перетаскивают (центр — на курсоре).
+class ItemDragPreview extends Control:
+	var item: Item = null
+	var box_size := Vector2(52.0, 52.0)
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		modulate.a = 0.85
+
+	func _draw() -> void:
+		var rect := Rect2(-box_size * 0.5, box_size)
+		item.draw_icon(self, rect)
+		draw_rect(rect, HeroHud.COLOR_GOLD, false, 1.5)
+		if item.is_consumable:
+			HeroHud._draw_count(self, UiFonts.numbers(), rect, item.charges, 11)
+
+
+## Меню предмета по ПКМ: название и кнопка «Продать за N». Вдали от лавки кнопка
+## серая, а нажатие на неё — сообщение «Продать можно только у лавки».
+class ItemMenu extends Control:
+	const WIDTH := 210.0
+	const PADDING := 8.0
+	const HEADER := 22.0
+	const ROW := 30.0
+	const NOTE := 18.0
+
+	var hud: HeroHud = null
+	var slot := -1
+	var item: Item = null
+	var _row_hovered := false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		size = Vector2(WIDTH, PADDING * 2.0 + HEADER + ROW + NOTE)
+
+	## Открыть над слотом (slot_rect — его прямоугольник на экране).
+	func open(p_slot: int, p_item: Item, slot_rect: Rect2) -> void:
+		slot = p_slot
+		item = p_item
+		var screen := get_viewport_rect().size
+		position = Vector2(clampf(slot_rect.get_center().x - WIDTH * 0.5, 4.0, screen.x - WIDTH - 4.0),
+				slot_rect.position.y - size.y - 6.0)
+		visible = true
+		queue_redraw()
+
+	func _row_rect() -> Rect2:
+		return Rect2(PADDING, PADDING + HEADER, WIDTH - PADDING * 2.0, ROW)
+
+	func _gui_input(event: InputEvent) -> void:
+		var motion := event as InputEventMouseMotion
+		if motion != null:
+			_row_hovered = _row_rect().has_point(motion.position)
+			queue_redraw()
+		var click := event as InputEventMouseButton
+		if click != null and click.pressed and click.button_index == MOUSE_BUTTON_LEFT \
+				and _row_rect().has_point(click.position):
+			hud.sell_from_menu(slot)
+		# Меню «съедает» мышь: клик по нему не отправляет героя идти.
+		accept_event()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_MOUSE_EXIT:
+			_row_hovered = false
+
+	func _draw() -> void:
+		if item == null or hud.hero == null:
+			return
+		var font := UiFonts.body()
+		var can_sell := hud.hero.is_in_shop_range()
+		HeroHud.draw_plate(self, Rect2(Vector2.ZERO, size), 6.0, 0.0)
+		var title := item.display_name + ("  ×%d" % item.charges if item.is_consumable else "")
+		draw_string(UiFonts.title(), Vector2(PADDING + 2.0, PADDING + 15.0), title.to_upper(), HORIZONTAL_ALIGNMENT_LEFT,
+				WIDTH - PADDING * 2.0, 13, HeroHud.COLOR_XP)
+		var row := _row_rect()
+		var back := Color(1, 1, 1, 0.03)
+		if can_sell:
+			back = Color(HeroHud.COLOR_GOLD, 0.18 if _row_hovered else 0.08)
+		draw_rect(row, back)
+		draw_rect(row, HeroHud.COLOR_PANEL_EDGE if not (can_sell and _row_hovered) else HeroHud.COLOR_GOLD, false, 1.0)
+		var text_color := HeroHud.COLOR_TEXT if can_sell else HeroHud.COLOR_DIM
+		draw_string(font, Vector2(row.position.x + 10.0, row.get_center().y + 5.0), "Продать", HORIZONTAL_ALIGNMENT_LEFT,
+				-1, 14, text_color)
+		var price := str(item.get_sell_price())
+		var numbers := UiFonts.numbers()
+		var price_width := numbers.get_string_size(price, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var price_x := row.end.x - 10.0 - price_width
+		draw_string(numbers, Vector2(price_x, row.get_center().y + 5.0), price, HORIZONTAL_ALIGNMENT_LEFT, -1, 15,
+				HeroHud.COLOR_GOLD if can_sell else HeroHud.COLOR_DIM)
+		draw_circle(Vector2(price_x - 10.0, row.get_center().y), 5.0,
+				HeroHud.COLOR_GOLD if can_sell else HeroHud.COLOR_DIM)
+		var note := "Половина цены покупки" if can_sell else Hero.SELL_AWAY_ERROR
+		draw_string(font, Vector2(PADDING + 2.0, row.end.y + 14.0), note, HORIZONTAL_ALIGNMENT_LEFT, WIDTH - PADDING * 2.0,
+				11, HeroHud.COLOR_DIM if can_sell else HeroHud.COLOR_MESSAGE)
 
 
 static func _draw_text_centered(canvas: CanvasItem, font: Font, text: String, baseline_center: Vector2, size: int,

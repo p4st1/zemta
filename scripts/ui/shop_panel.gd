@@ -7,6 +7,8 @@ extends Control
 ## у фонтана (Hero.buy_item).
 ## Положение плашки золота — HeroHud.GOLD_BOX_SIZE и HeroHud.CORNER_MARGIN.
 ## Каждая покупка героя игрока (и кликом, и чем угодно ещё) — звук кассы.
+## Продажа: предмет из сумки перетаскивают в окно магазина (или ПКМ по слоту — «Продать»,
+## см. HeroHud). Только у лавки; вдали — сообщение «Продать можно только у лавки».
 
 const BUTTON_HEIGHT := 30.0
 const BUTTON_GAP := 6.0
@@ -47,9 +49,11 @@ var _audio: AudioStreamPlayer = null
 func setup(p_hero: Hero, p_hud: HeroHud) -> void:
 	if hero != null and hero.item_bought.is_connected(_on_item_bought):
 		hero.item_bought.disconnect(_on_item_bought)
+		hero.item_sold.disconnect(_on_item_sold)
 	hero = p_hero
 	hud = p_hud
 	hero.item_bought.connect(_on_item_bought)
+	hero.item_sold.connect(_on_item_sold)
 
 
 func _ready() -> void:
@@ -73,6 +77,7 @@ func _ready() -> void:
 	_window.draw.connect(_draw_window)
 	_window.gui_input.connect(_on_window_input)
 	_window.mouse_exited.connect(func() -> void: _hovered_row = -1)
+	_window.set_drag_forwarding(Callable(), _can_drop_on_window, _drop_on_window)
 	_window.visible = false
 	add_child(_window)
 
@@ -92,6 +97,33 @@ func get_button_rect() -> Rect2:
 func _on_item_bought(_item_id: StringName) -> void:
 	if _audio != null:
 		_audio.play()
+
+
+func _on_item_sold(_item_id: StringName, _gold: int) -> void:
+	if _audio != null:
+		_audio.play()
+
+
+# --- Продажа перетаскиванием --------------------------------------------------------------
+
+## Окно магазина принимает предмет из сумки своего героя (вдали от лавки — тоже: бросок
+## покажет сообщение, а не молча ничего не сделает).
+func _can_drop_on_window(_at: Vector2, data: Variant) -> bool:
+	return HeroHud.item_drag_slot(data, hero) >= 0
+
+
+func _drop_on_window(_at: Vector2, data: Variant) -> void:
+	var slot := HeroHud.item_drag_slot(data, hero)
+	if slot >= 0 and hud != null and hud.controller != null:
+		hud.controller.sell_item(slot)
+
+
+## Предмет из сумки, который сейчас тащат (или null).
+func _dragged_item() -> Item:
+	var viewport := get_viewport()
+	if viewport == null or not viewport.gui_is_dragging():
+		return null
+	return hero.get_item(HeroHud.item_drag_slot(viewport.gui_get_drag_data(), hero))
 
 
 func toggle() -> void:
@@ -205,6 +237,10 @@ func _draw_window() -> void:
 		return
 	var size := _window.size
 	HeroHud.draw_plate(_window, Rect2(Vector2.ZERO, size), 10.0, 0.0)
+	var dragged := _dragged_item()
+	if dragged != null:
+		_window.draw_rect(Rect2(Vector2.ZERO, size).grow(-2.0),
+				COLOR_GOLD if hero.is_in_shop_range() else COLOR_BAD, false, 2.0)
 	_window.draw_string(hud._title_font if hud != null else _font, Vector2(14.0, 27.0), "МАГАЗИН",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 18, HeroHud.COLOR_XP)
 	_text(_window, "%s / Esc — закрыть" % Settings.key_name(&"shop"), Vector2(size.x - 14.0, 24.0), 11, COLOR_DIM, false, true)
@@ -241,11 +277,22 @@ func _draw_window() -> void:
 	# Описание предмета под курсором.
 	var info_top := HEADER_HEIGHT + _grid_rows() * ROW_HEIGHT
 	_window.draw_line(Vector2(10.0, info_top), Vector2(size.x - 10.0, info_top), COLOR_EDGE, 1.0)
-	var info := "Наведите на предмет, чтобы прочитать о нём. Клик — купить."
-	if _hovered_row >= 0:
+	var info := "Наведите на предмет, чтобы прочитать о нём. Клик — купить. " \
+			+ "Перетащите предмет из сумки сюда — продать (только у лавки)."
+	var info_color := COLOR_DIM if _hovered_row < 0 else COLOR_TEXT
+	if dragged != null:
+		if hero.is_in_shop_range():
+			var over := Rect2(Vector2.ZERO, size).has_point(_window.get_local_mouse_position())
+			info = ("Отпустите — продать «%s» за %d золота" if over else "Перетащите сюда — продать «%s» за %d золота") \
+					% [dragged.display_name, dragged.get_sell_price()]
+			info_color = COLOR_GOLD
+		else:
+			info = Hero.SELL_AWAY_ERROR
+			info_color = COLOR_BAD
+	elif _hovered_row >= 0:
 		info = _catalog[_hovered_row].get_description()
 	_window.draw_multiline_string(_font, Vector2(14.0, info_top + 20.0), info, HORIZONTAL_ALIGNMENT_LEFT,
-			size.x - 28.0, 12, 4, COLOR_DIM if _hovered_row < 0 else COLOR_TEXT)
+			size.x - 28.0, 12, 4, info_color)
 
 
 func _text(canvas: CanvasItem, text: String, at: Vector2, font_size: int, color: Color,

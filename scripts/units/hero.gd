@@ -28,6 +28,10 @@ signal cast_failed(ability: Ability, reason: String)
 signal inventory_changed()
 ## Куплен предмет (в сумку или в тайник).
 signal item_bought(item_id: StringName)
+## Предмет продан у лавки за gold золота.
+signal item_sold(item_id: StringName, gold: int)
+## Предметы в слотах a и b сумки поменялись местами (перетаскивание).
+signal items_swapped(a: int, b: int)
 
 enum Attribute { STRENGTH, AGILITY, INTELLIGENCE }
 
@@ -55,6 +59,8 @@ const INVENTORY_SIZE := 6
 const STASH_SIZE := 6
 ## Покупать можно у своего фонтана (в этом радиусе) — или пока мёртв.
 const SHOP_RADIUS := 12.0
+## Продавать можно только в этом же радиусе у своего фонтана — даже мёртвому.
+const SELL_AWAY_ERROR := "Продать можно только у лавки"
 
 ## Радиус, в котором герои получают опыт за смерть врага.
 const XP_SHARE_RADIUS := 12.0
@@ -583,6 +589,50 @@ func remove_item(item: Item) -> void:
 	if current_cast == item:
 		current_cast = null
 	inventory_changed.emit()
+
+
+## Перекладывает предмет из слота a сумки в слот b; если b занят — меняет их местами.
+## Предметы — те же объекты: перезарядка и применение, которое идёт сейчас
+## (current_cast), не сбрасываются. false — нечего перекладывать.
+func swap_items(a: int, b: int) -> bool:
+	if a == b or a < 0 or b < 0 or a >= items.size() or b >= items.size():
+		return false
+	if items[a] == null and items[b] == null:
+		return false
+	var moved: Variant = items[a]
+	items[a] = items[b]
+	items[b] = moved
+	items_swapped.emit(a, b)
+	inventory_changed.emit()
+	return true
+
+
+## Почему сейчас нельзя продать предмет из слота сумки ("" — можно).
+## Продавать можно только у лавки (своего фонтана): мёртвому герою — тоже лишь там.
+func get_sell_error(slot: int) -> String:
+	var item := get_item(slot)
+	if item == null:
+		return "Слот пуст"
+	if not is_in_shop_range():
+		return SELL_AWAY_ERROR
+	if item == current_cast:
+		return "Предмет сейчас применяется"
+	return ""
+
+
+## Продаёт предмет из слота сумки за Item.get_sell_price(). Возвращает полученное золото
+## (0 — продать нельзя, см. get_sell_error). Перезарядка проданного запоминается
+## (remove_item): купил такой же заново — она продолжается.
+func sell_item(slot: int) -> int:
+	if not get_sell_error(slot).is_empty():
+		return 0
+	var item := get_item(slot)
+	var value := item.get_sell_price()
+	remove_item(item)
+	item.owner = null
+	add_gold(value)
+	item_sold.emit(item.id, value)
+	return value
 
 
 ## Куда ляжет покупка: сумка, тайник или null (некуда).

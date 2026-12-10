@@ -75,6 +75,7 @@ func setup(p_hero: Hero, p_camera_rig: CameraRig) -> void:
 	camera_rig = p_camera_rig
 	hero.is_player = true
 	hero.cast_failed.connect(func(_ability: Ability, reason: String) -> void: message.emit(reason))
+	hero.items_swapped.connect(_on_items_swapped)
 	camera_rig.follow_target = hero
 	selected_unit = hero
 
@@ -287,6 +288,26 @@ func use_item(slot: int) -> void:
 		return
 	cancel_targeting()
 	hero.order_use_item(slot)
+
+
+## Продать предмет из слота (меню по ПКМ или перетаскивание в магазин). Вдали от лавки —
+## сообщение «Продать можно только у лавки». Возвращает полученное золото (0 — не продан).
+func sell_item(slot: int) -> int:
+	var error := hero.get_sell_error(slot)
+	if not error.is_empty():
+		message.emit(error)
+		return 0
+	if targeting_item == slot:
+		cancel_targeting()
+	return hero.sell_item(slot)
+
+
+## Предметы переложили: выбор точки для свитка и «двойное нажатие» едут за предметом.
+func _on_items_swapped(a: int, b: int) -> void:
+	if targeting_item == a or targeting_item == b:
+		targeting_item = b if targeting_item == a else a
+	if _last_item_slot == a or _last_item_slot == b:
+		_last_item_slot = b if _last_item_slot == a else a
 
 
 func use_ability(index: int) -> void:
