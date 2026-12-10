@@ -265,7 +265,7 @@ static func drop_severed(parent: Node3D, at: Vector3, yaw: float) -> void:
 	var piece := Node3D.new()
 	parent.add_child(piece)
 	var out := Vector3(-sin(yaw), 0.0, -cos(yaw))
-	piece.global_position = Vector3(at.x, 0.0, at.z) + out * 0.45
+	piece.global_position = Terrain.on_ground(at + out * 0.45)
 	piece.rotation.y = yaw
 	var lengths := [0.3, 0.27, 0.22]
 	var radii := [0.075, 0.058, 0.04, 0.02]

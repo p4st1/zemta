@@ -142,7 +142,7 @@ class Nitroglycerin extends Ability:
 		var charge := NitroCharge.new()
 		charge.caster = owner
 		charge.damage = get_value("damage")
-		charge.place(owner.get_tree().current_scene, Vector3(point.x, 0.0, point.z))
+		charge.place(owner.get_tree().current_scene, Terrain.on_ground(point))
 		charges.append(charge)
 
 	## Взорвать все заряды. Возвращает, сколько взорвалось.

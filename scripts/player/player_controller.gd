@@ -460,7 +460,7 @@ func _make_ring(color: Color) -> MeshInstance3D:
 func _flash_marker(point: Vector3, color: Color) -> void:
 	var marker := _make_ring(color)
 	marker.visible = true
-	marker.global_position = Vector3(point.x, 0.15, point.z)
+	marker.global_position = Terrain.on_ground(point) + Vector3(0.0, 0.15, 0.0)
 	marker.scale = Vector3.ONE * 0.9
 	var tween := marker.create_tween().set_parallel()
 	tween.tween_property(marker, "scale", Vector3.ONE * 0.2, 0.35)

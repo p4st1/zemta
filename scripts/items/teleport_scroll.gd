@@ -104,7 +104,7 @@ func _start(point: Vector3) -> void:
 func _update_effects() -> void:
 	var progress := get_channel_progress()
 	if is_instance_valid(_origin_fx):
-		_origin_fx.global_position = Vector3(owner.global_position.x, 0.0, owner.global_position.z)
+		_origin_fx.global_position = Terrain.on_ground(owner.global_position)
 		_origin_fx.set_progress(progress)
 	if is_instance_valid(_target_fx):
 		_target_fx.set_progress(progress)
@@ -129,10 +129,10 @@ func _stop(arrived: bool) -> void:
 		owner.global_position = landing
 		owner.rotation.y = _facing_away_from_base(owner.team, landing)
 		if is_instance_valid(_origin_fx):
-			_origin_fx.global_position = Vector3(from.x, 0.0, from.z)
+			_origin_fx.global_position = Terrain.on_ground(from)
 			_origin_fx.burst()
 		if is_instance_valid(_target_fx):
-			_target_fx.global_position = Vector3(landing.x, 0.0, landing.z)
+			_target_fx.global_position = Terrain.on_ground(landing)
 			_target_fx.burst()
 		SoundFx.play_at(owner, landing, ARRIVE_SOUND, -2.0)
 	else:

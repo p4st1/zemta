@@ -30,7 +30,7 @@ static func spawn(parent: Node, point: Vector3, p_color: Color) -> TeleportFx:
 	fx.name = "TeleportFx"
 	fx.color = p_color
 	fx.seen_by = Fx.Seen.ALWAYS
-	return fx.place(parent, Vector3(point.x, 0.0, point.z)) as TeleportFx
+	return fx.place(parent, Terrain.on_ground(point)) as TeleportFx
 
 
 func _ready() -> void:
