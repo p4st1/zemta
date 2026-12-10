@@ -31,6 +31,11 @@ static var _meshes := {}
 static var _processes := {}
 
 
+## Цвет команды совпадает с цветом её меток в интерфейсе матча.
+static func team_color(team: Unit.Team) -> Color:
+	return HeroHud.COLOR_DAWN if team == Unit.Team.DAWN else HeroHud.COLOR_DUSK
+
+
 # --- Готовые эффекты ---------------------------------------------------------------
 
 ## Удар в ближнем бою: искры летят от цели в сторону бьющего + короткая вспышка.

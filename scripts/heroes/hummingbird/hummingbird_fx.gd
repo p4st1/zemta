@@ -17,7 +17,7 @@ static func dash(start: Vector3, finish: Vector3, team: Unit.Team, source: Unit 
 	var parent := caster.get_parent() if caster != null else (game.units_root if game != null else null)
 	if parent == null or not parent.is_inside_tree():
 		return
-	var team_color := Color(0.40, 0.85, 0.40) if team == Unit.Team.DAWN else Color(0.90, 0.35, 0.30)
+	var team_color := CombatFx.team_color(team)
 	var flat_path := Vector3(finish.x - start.x, 0.0, finish.z - start.z)
 	var length := flat_path.length()
 	if length > 0.05:
@@ -61,10 +61,12 @@ static func _dash_feathers(trail: Fx, team_color: Color, step: float, index: int
 ## Картинка цветка (Hummingbird.Flower.with_fx), лепестки — в цвет команды.
 static func flower(area: AreaEffect) -> Fx:
 	var fx := FlowerFx.new()
-	fx.name = "FlowerFx"
 	fx.team = area.team
 	fx.source = area.get_caster()
-	return fx.place(area.get_parent(), area.global_position)
+	if fx.place(area.get_parent(), area.global_position) == null:
+		return null
+	fx.name = "FlowerFx"
+	return fx
 
 
 ## Картинка цветка: распускается, покачивается; при срабатывании разлетается,

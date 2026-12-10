@@ -15,6 +15,13 @@ func _run() -> void:
 		return
 	var capture := _arg_value("--capture=")
 	await _wait_for_screen()
+	if not capture.is_empty() and "--mark-only" in args:
+		_game.camera_rig.focus_on(_target.global_position)
+		_game.camera_rig.set_height(36.0)
+		_apply_mark(_target, _source, 2.8)
+		await create_timer(0.65).timeout
+		await _capture(capture)
+		return
 	while true:
 		_apply_mark(_target, _source, 2.8)
 		await create_timer(0.5).timeout
@@ -62,7 +69,10 @@ func _check(in_river: bool) -> void:
 		return
 	var bar := soap.get_node("Bar") as Node3D
 	var rotation_before := bar.rotation
-	await create_timer(0.1).timeout
+	shot.set_physics_process(false)
+	await process_frame
+	await process_frame
+	shot.set_physics_process(true)
 	if not _expect(not bar.rotation.is_equal_approx(rotation_before), "брусок кувыркается"):
 		return
 	await shot.tree_exited
