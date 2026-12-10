@@ -53,7 +53,7 @@ func _initialize() -> void:
 
 	var started := Time.get_ticks_msec()
 	var builder := MapBuilder.new()
-	builder.build(false)
+	builder.generate()
 
 	var map := Node3D.new()
 	map.name = "Map"

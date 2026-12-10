@@ -1,7 +1,10 @@
 class_name MapBuilder
 extends Node3D
-## Строит 3D-карту по данным MapLayout: землю, линии, реку, базы, лес —
-## и запекает навигационную сетку, по которой ходят юниты.
+## 3D-карта: земля, линии, река, базы, лес и навигационная сетка, по которой ходят юниты.
+##
+## Если есть запечённая сцена scenes/map/map.tscn (tools/map/bake_map.gd), карта грузится
+## из неё: деревья — её узлы Trees/Dawn и Trees/Dusk, навмеш — её узел Navigation.
+## Нет сцены — карта строится кодом по данным MapLayout (generate) и навмеш печётся на лету.
 ##
 ## Использование:
 ##   var map := MapBuilder.new()
@@ -37,6 +40,9 @@ const NAV_AGENT_RADIUS := 0.5
 ## Уровень воды: над дном реки (MapLayout.RIVER_BED) — юниты бредут по колено.
 const Y_RIVER := MapLayout.RIVER_BED + 0.35
 
+## Запечённая карта (см. tools/map/bake_map.gd).
+const BAKED_SCENE := "res://scenes/map/map.tscn"
+
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
 ## Должны совпадать с MAX_LANES / MAX_PATHS в ground.gdshader.
@@ -53,16 +59,124 @@ var vegetation: Vegetation = null
 var _tree_scales: Array[float] = []
 
 
-## bake_navigation = false — только визуал и деревья, без навмеша (для tools/map/bake_map.gd).
-func build(bake_navigation := true) -> void:
+func build() -> void:
+	Terrain.build()
+	if ResourceLoader.exists(BAKED_SCENE):
+		_load_baked()
+	else:
+		generate()
+		_bake_navigation()
+
+
+## Строит карту кодом, без навмеша. Так её и запекает tools/map/bake_map.gd.
+func generate() -> void:
 	_rng.seed = tree_seed
 	Terrain.build()
 	_build_ground()
 	_build_river()
 	_place_trees()
 	_build_tree_visuals()
-	if bake_navigation:
-		_bake_navigation()
+
+
+# --- Запечённая карта ------------------------------------------------------------
+
+## Узлы сцены становятся детьми MapBuilder. Деревья опускаются на землю (в редакторе
+## их можно двигать, не думая о высоте) и собираются в MultiMesh — см. _batch_trees.
+func _load_baked() -> void:
+	var baked: Node3D = (load(BAKED_SCENE) as PackedScene).instantiate()
+	for node in baked.find_children("*", "", true, false):
+		if node.owner == baked:
+			node.owner = null
+	for child in baked.get_children():
+		baked.remove_child(child)
+		add_child(child)
+	baked.free()
+
+	tree_positions.clear()
+	for side in [&"Dawn", &"Dusk"]:
+		for tree: Node3D in get_node("Trees").get_node(NodePath(side)).get_children():
+			tree.position.y = Terrain.height_at(tree.position)
+			tree_positions.append(Vector3(tree.position.x, 0.0, tree.position.z))
+	_batch_trees(get_node("Trees"))
+
+	var region := get_node("Navigation") as NavigationRegion3D
+	navigation_region = region
+	_on_navigation_ready.call_deferred(region.navigation_mesh)
+
+
+## ~1600 деревьев отдельными узлами — тысячи вызовов отрисовки. Поэтому одинаковые меши
+## всех деревьев одной сцены рисуем одним MultiMesh, а сами узлы деревьев убираем.
+## Дерево, в сцене которого есть что-то кроме мешей (анимация, частицы…), остаётся как есть.
+func _batch_trees(trees_root: Node3D) -> void:
+	# ключ (сцена + путь меша внутри неё) → {mesh, material, shadow, transforms}
+	var batches := {}
+	for side: Node3D in trees_root.get_children():
+		for tree: Node3D in side.get_children():
+			var parts: Array[MeshInstance3D] = []
+			if not _static_meshes(tree, parts):
+				continue
+			for part in parts:
+				var key := tree.scene_file_path + ":" + str(tree.get_path_to(part))
+				if not batches.has(key):
+					batches[key] = {mesh = _with_overrides(part), material = part.material_override,
+						shadow = part.cast_shadow, transforms = []}
+				batches[key].transforms.append(side.transform * tree.transform * _relative_transform(tree, part))
+			side.remove_child(tree)
+			tree.free()
+
+	for key in batches:
+		var batch: Dictionary = batches[key]
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = batch.mesh
+		multimesh.instance_count = batch.transforms.size()
+		for i in batch.transforms.size():
+			multimesh.set_instance_transform(i, batch.transforms[i])
+		var instance := MultiMeshInstance3D.new()
+		instance.name = "Batch"
+		instance.multimesh = multimesh
+		instance.material_override = batch.material
+		instance.cast_shadow = batch.shadow
+		trees_root.add_child(instance, true)
+
+
+## Все меши внутри дерева (в parts). false — если в дереве есть что-то кроме Node3D и мешей.
+static func _static_meshes(node: Node, parts: Array[MeshInstance3D]) -> bool:
+	for child in node.get_children():
+		if child.get_class() == "MeshInstance3D":
+			var part := child as MeshInstance3D
+			if part.skin != null:
+				return false  # скиннинг — MultiMesh его не умеет
+			if part.mesh != null:
+				parts.append(part)
+		elif child.get_class() != "Node3D":
+			return false
+		if not _static_meshes(child, parts):
+			return false
+	return true
+
+
+## Положение part относительно корня дерева tree.
+static func _relative_transform(tree: Node3D, part: Node3D) -> Transform3D:
+	var result := Transform3D.IDENTITY
+	var node: Node = part
+	while node != tree:
+		result = (node as Node3D).transform * result
+		node = node.get_parent()
+	return result
+
+
+## MultiMesh не знает материалов «на поверхность» — переносим их в копию меша.
+static func _with_overrides(part: MeshInstance3D) -> Mesh:
+	var mesh := part.mesh
+	for surface in mesh.get_surface_count():
+		var material := part.get_surface_override_material(surface)
+		if material == null:
+			continue
+		if mesh == part.mesh:
+			mesh = mesh.duplicate()
+		mesh.surface_set_material(surface, material)
+	return mesh
 
 
 # --- Земля и река ----------------------------------------------------------------
@@ -222,12 +336,17 @@ func _exit_tree() -> void:
 
 
 func _on_navigation_baked(navmesh: NavigationMesh) -> void:
-	var map := get_world_3d().navigation_map
-	WalkGrid.build(navmesh)
 	navigation_region = NavigationRegion3D.new()
 	navigation_region.name = "Navigation"
 	navigation_region.navigation_mesh = navmesh
 	add_child(navigation_region)
+	_on_navigation_ready(navmesh)
+
+
+## Регион с навмешем уже в сцене: строим WalkGrid и ждём, пока карта навигации его примет.
+func _on_navigation_ready(navmesh: NavigationMesh) -> void:
+	var map := get_world_3d().navigation_map
+	WalkGrid.build(navmesh)
 	# Регион и карта навигации собираются асинхронно (в фоновых потоках) —
 	# ждём, пока заведомо проходимая точка (центр мида) начнёт находиться на карте,
 	# иначе запросы пути вернут пустоту.
