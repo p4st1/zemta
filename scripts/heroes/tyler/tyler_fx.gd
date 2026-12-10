@@ -1,7 +1,7 @@
 class_name TylerFx
 extends RefCounted
 ## Эффекты способностей Тайлера (только картинка; логика — в Tyler):
-##   show_bottle() — бутылка Брепси Q над головой цели;
+##   show_bottle() — бутылка Брепси Q и короткая вспышка лечения на цели;
 ##   NitroFx, nitro() — заряд Нитроглицерина W (видят только союзники).
 ##   soap_mark(), dress_soap(), soap_impact() — метка, брусок и пена для E.
 ##   duel_vanish(), duel_marker(), duel_return() — эффекты ухода с карты и возврата для R.
@@ -11,6 +11,7 @@ const SOAP_ACCENT := Color(0.98, 0.43, 0.62)
 const SOAP_DEBUFF := Color(0.95, 0.25, 0.47, 0.88)
 const DUEL_BORDER := Color(0.72, 0.25, 0.39)
 const DUEL_FLASH := Color(1.0, 0.78, 0.63)
+const BREPSI_HEAL := Color(0.52, 1.0, 0.60)
 
 static var _soap_mesh: BoxMesh
 static var _stamp_mesh: BoxMesh
@@ -21,6 +22,17 @@ static var _duel_smoke: ParticleProcessMaterial
 
 ## Бутылка взлетает над головой цели, кружится и тает.
 static func show_bottle(unit: Unit) -> void:
+	if not is_instance_valid(unit) or not unit.is_inside_tree():
+		return
+	var heal := Fx.attach(unit)
+	if heal != null:
+		heal.name = "BrepsiHeal"
+		heal.lifetime = 0.74
+		CombatFx.ground_ring(heal, Vector3.UP * 0.10, BREPSI_HEAL, 0.32, unit.collision_radius + 0.57, 0.39, 0.0)
+		CombatFx.flash(heal, Vector3.UP * 0.58, BREPSI_HEAL, 1.4, 2.45, 0.22)
+		var fizz := CombatFx.particles(heal, CombatFx.rising_process(),
+			CombatFx.glow_material(Color(0.72, 0.94, 1.0), 1.9, "ring", true), CombatFx.quad(0.25), 14, 0.55, 0.77)
+		fizz.position.y = 0.24
 	var bottle := Node3D.new()
 	var glass := TylerModel.part(CylinderMesh.new(), Tyler.BREPSI_COLOR, Vector3(0, 0.22, 0))
 	(glass.mesh as CylinderMesh).top_radius = 0.11
@@ -38,6 +50,7 @@ static func show_bottle(unit: Unit) -> void:
 	(label.mesh as CylinderMesh).height = 0.1
 	bottle.add_child(label)
 	unit.add_child(bottle)
+	bottle.name = "BrepsiBottle"
 	bottle.position = Vector3(0, 2.0, 0)
 	var tween := bottle.create_tween().set_parallel()
 	tween.tween_property(bottle, "position:y", 2.8, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
