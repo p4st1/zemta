@@ -33,7 +33,15 @@ const AGGRO_TIME := 2.5
 ## Как близко надо подойти к точке маршрута, чтобы идти к следующей
 ## (в толпе ровно в точку не встать).
 const WAYPOINT_RADIUS := 2.5
-const CORPSE_TIME := 1.5
+## Смерть (тайминги общие с CreepFx.death): падение ничком, тело лежит, оседает и рассыпается прахом.
+const DEATH_FALL_TIME := 0.45
+## Когда тело впервые ударяется о землю (первый удар «отскока» TRANS_BOUNCE: ≈0,36 от падения).
+const DEATH_HIT_TIME := 0.16
+## Когда тело начинает рассыпаться и сколько это длится.
+const DISSOLVE_START := 0.85
+const DISSOLVE_TIME := 0.55
+## До какой доли размера тело сжимается, прежде чем исчезнуть (остаток прячется в прахе).
+const DISSOLVE_SHRINK := 0.25
 
 const TEAM_COLORS := {
 	Unit.Team.DAWN: { "body": Color(0.80, 0.68, 0.45), "trim": Color(1.0, 0.7, 0.2) },
@@ -224,21 +232,29 @@ func _on_death(killer: Unit) -> void:
 	remove_from_group("units")
 	remove_from_group("creeps")
 	# Ноги подкашиваются, тело валится ничком, руки обмякают, поднимается пыль,
-	# потом тело уходит под землю.
+	# потом тело оседает и рассыпается прахом (эффект — CreepFx.death).
 	if _visual != null:
 		_attacking = true
+		CreepFx.death(self)
 		var tween := create_tween().set_parallel()
-		tween.tween_property(_visual, "rotation:x", -PI * 0.5, 0.45).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-		tween.tween_property(_visual, "position:y", 0.12, 0.45)
+		tween.tween_property(_visual, "rotation:x", -PI * 0.5, DEATH_FALL_TIME).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(_visual, "position:y", 0.12, DEATH_FALL_TIME)
 		tween.tween_property(_leg_left, "rotation:x", 0.5, 0.3)
 		tween.tween_property(_leg_right, "rotation:x", 0.2, 0.3)
 		tween.tween_property(_arm_left, "rotation", Vector3(2.2, 0.0, 0.6), 0.35)
 		tween.tween_property(_arm_right, "rotation", Vector3(2.6, 0.0, -0.7), 0.35)
 		tween.tween_property(_head, "rotation:x", -0.4, 0.4)
-		tween.chain().tween_interval(CORPSE_TIME * 0.5)
-		tween.chain().tween_property(_visual, "position:y", -1.2, CORPSE_TIME * 0.5)
+		tween.chain().tween_interval(DISSOLVE_START - DEATH_FALL_TIME)
+		# Тело рассыпается: сжимается к своей середине (её видно сверху) и сплющивается
+		# (модель лежит, её локальная ось Z смотрит вверх), пока из него поднимается прах.
+		var crumble := Vector3(DISSOLVE_SHRINK, DISSOLVE_SHRINK, 0.05)
+		tween.chain().tween_property(_visual, "scale", crumble, DISSOLVE_TIME) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		# Сжатие идёт к ногам (там опора модели) — сдвигаем вперёд, чтобы середина тела стояла.
+		var body_middle := CreepFx.BODY_CENTER.z * (1.0 - DISSOLVE_SHRINK)
+		tween.tween_property(_visual, "position", Vector3(0.0, 0.04, body_middle), DISSOLVE_TIME) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tween.chain().tween_callback(queue_free)
-		BuildingKit.spawn_dust(self, Vector3(0.0, 0.2, 0.3), Color(0.62, 0.55, 0.45), 0.4, 8)
 	else:
 		queue_free()
 
