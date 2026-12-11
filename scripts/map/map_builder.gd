@@ -106,22 +106,32 @@ func _load_baked() -> void:
 
 
 ## ~1600 деревьев отдельными узлами — тысячи вызовов отрисовки. Поэтому одинаковые меши
-## всех деревьев одной сцены рисуем одним MultiMesh, а сами узлы деревьев убираем.
+## всех деревьев одной сцены рисуем MultiMesh'ами, а сами узлы деревьев убираем.
+## MultiMesh — по одному на клетку карты TREE_BATCH_CELL: один на всю карту отсекать
+## по кадру нечем, и видеокарта считала бы каждое дерево (и в тенях тоже).
 ## Дерево, в сцене которого есть что-то кроме мешей (анимация, частицы…), остаётся как есть.
+const TREE_BATCH_CELL := 24.0
+
 func _batch_trees(trees_root: Node3D) -> void:
-	# ключ (сцена + путь меша внутри неё) → {mesh, material, shadow, transforms}
+	# ключ (сцена + путь меша внутри неё + клетка) → {mesh, material, shadow, transforms}
 	var batches := {}
+	var meshes := {}  # сцена + путь меша → меш (один на все клетки)
 	for side: Node3D in trees_root.get_children():
 		for tree: Node3D in side.get_children():
 			var parts: Array[MeshInstance3D] = []
 			if not _static_meshes(tree, parts):
 				continue
 			for part in parts:
-				var key := tree.scene_file_path + ":" + str(tree.get_path_to(part))
+				var mesh_key := tree.scene_file_path + ":" + str(tree.get_path_to(part))
+				if not meshes.has(mesh_key):
+					meshes[mesh_key] = _with_overrides(part)
+				var xform := side.transform * tree.transform * _relative_transform(tree, part)
+				var cell := Vector2i(floori(xform.origin.x / TREE_BATCH_CELL), floori(xform.origin.z / TREE_BATCH_CELL))
+				var key := mesh_key + "@" + str(cell)
 				if not batches.has(key):
-					batches[key] = {mesh = _with_overrides(part), material = part.material_override,
+					batches[key] = {mesh = meshes[mesh_key], material = part.material_override,
 						shadow = part.cast_shadow, transforms = []}
-				batches[key].transforms.append(side.transform * tree.transform * _relative_transform(tree, part))
+				batches[key].transforms.append(xform)
 			side.remove_child(tree)
 			tree.free()
 
