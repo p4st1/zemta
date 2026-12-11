@@ -17,6 +17,11 @@ extends MenuKit
 
 const GAME_TITLE := "ЗАРЯ И МГЛА"
 const GAME_SCENE := "res://scenes/main.tscn"
+## Музыка меню: играет по кругу, плавно нарастает при входе и стихает при старте матча.
+const MENU_MUSIC: AudioStream = preload("res://assets/sounds/music/main_menu.ogg")
+const MENU_MUSIC_VOLUME_DB := -6.0
+const MENU_MUSIC_FADE_IN := 2.0
+const MENU_MUSIC_FADE_OUT := 0.6
 
 ## В каждой строке сетки не меньше стольких мест (пустые — «скоро»): сетка ровная.
 const GRID_MIN_SLOTS := 4
@@ -63,6 +68,7 @@ var _home_description: Label = null
 var _top_bar: Control = null
 ## Список «Управление» на главной (клавиши — из настроек, обновляется после их закрытия).
 var _controls_grid: GridContainer = null
+var _music: AudioStreamPlayer = null
 
 
 func _ready() -> void:
@@ -96,6 +102,7 @@ func _ready() -> void:
 	_select_hero(selected_hero)
 	_set_mode(selected_mode)
 	show_screen(Screen.HOME)
+	_start_music()
 
 
 func _has_debug_args() -> bool:
@@ -188,9 +195,38 @@ func _on_match_accepted() -> void:
 	Game.pregame = true
 	_finder.visible = false
 	_show_loading()
+	await _fade_out_music()
 	for i in 2:
 		await get_tree().process_frame
 	get_tree().change_scene_to_file(GAME_SCENE)
+
+
+# =====================================================================================
+# Музыка
+# =====================================================================================
+
+## Шина «Интерфейс»: громкость регулируется в настройках вместе со звуками меню.
+func _start_music() -> void:
+	_music = AudioStreamPlayer.new()
+	_music.name = &"MenuMusic"
+	_music.bus = Settings.BUS_INTERFACE
+	_music.stream = MENU_MUSIC
+	_music.volume_db = -60.0
+	add_child(_music)
+	# Петля трека не задана в импорте — перезапускаем сами.
+	_music.finished.connect(_music.play)
+	_music.play()
+	create_tween().tween_property(_music, ^"volume_db", MENU_MUSIC_VOLUME_DB, MENU_MUSIC_FADE_IN) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _fade_out_music() -> void:
+	if _music == null:
+		return
+	var tween := create_tween()
+	tween.tween_property(_music, ^"volume_db", -60.0, MENU_MUSIC_FADE_OUT).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	await tween.finished
+	_music.stop()
 
 
 # =====================================================================================
