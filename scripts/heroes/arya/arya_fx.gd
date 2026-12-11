@@ -5,12 +5,86 @@ extends RefCounted
 ##   heal_flash()   — вспышка лечения волкодава на хозяине.
 ##   wolf_summon(), wolf_leave() — появление, уход и гибель волкодава.
 ##   faces_mark(), faces_steal(), faces_borrowed(), faces_restore() — стадии R.
+##   water_dance() — лёгкие брызги под ногами при беге.
 
 const WOLF_MIST := Color(0.65, 0.79, 0.93)
 const WOLF_DEATH := Color(0.89, 0.54, 0.31)
 const FACES_MARK_COLOR := Color(0.90, 0.67, 1.0)
 const FACES_BORROWED_COLOR := Color(0.59, 0.31, 0.94)
 const FACE_TRANSFER_TIME := 0.54
+const WATER_DANCE_META := &"arya_water_dance_fx"
+
+static var _water_step_process: ParticleProcessMaterial
+
+
+## Пока действует пассивка, один эффект на героя. При её утрате вызывающий код зовёт stop().
+static func water_dance(arya: Hero) -> Fx:
+	if not is_instance_valid(arya) or not arya.is_inside_tree():
+		return null
+	var existing: Variant = arya.get_meta(WATER_DANCE_META) if arya.has_meta(WATER_DANCE_META) else null
+	if is_instance_valid(existing) and existing is Fx and not existing.is_stopping():
+		return existing as Fx
+	var fx := WaterDanceFx.new()
+	fx.dancer = arya
+	if fx.place_on(arya) == null:
+		return null
+	fx.name = "WaterDance"
+	arya.set_meta(WATER_DANCE_META, fx)
+	return fx
+
+
+static func _water_steps() -> ParticleProcessMaterial:
+	if _water_step_process == null:
+		var process := ParticleProcessMaterial.new()
+		process.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+		process.emission_box_extents = Vector3(0.30, 0.04, 0.26)
+		process.direction = Vector3.UP
+		process.spread = 65.0
+		process.initial_velocity_min = 0.45
+		process.initial_velocity_max = 1.65
+		process.gravity = Vector3.DOWN * 5.2
+		process.scale_min = 0.52
+		process.scale_max = 1.18
+		var gradient := Gradient.new()
+		gradient.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+		gradient.add_point(0.34, Color.WHITE)
+		var ramp := GradientTexture1D.new()
+		ramp.gradient = gradient
+		process.color_ramp = ramp
+		_water_step_process = process
+	return _water_step_process
+
+
+class WaterDanceFx extends Fx:
+	const SPRAY_LIFE := 0.28
+	var dancer: Hero
+	var _spray: GPUParticles3D
+
+	func _ready() -> void:
+		var tint := Color(0.62, 0.89, 1.0, 0.76).lerp(CombatFx.team_color(dancer.team), 0.16)
+		_spray = CombatFx.particles(self, AryaFx._water_steps(), CombatFx.glow_material(tint, 1.5, "dot", true),
+			CombatFx.quad(0.24), 10, SPRAY_LIFE, 0.0)
+		_spray.name = "FootSpray"
+		_spray.one_shot = false
+		_spray.emitting = false
+
+	func _process(_delta: float) -> void:
+		if is_stopping() or not is_instance_valid(dancer):
+			return
+		_spray.position.y = Terrain.height_at(dancer.global_position) - global_position.y + 0.12
+		var walking := visible and dancer.is_walking()
+		if _spray.emitting != walking:
+			_spray.emitting = walking
+
+	func stop(fade_time := 0.3, linger := 0.0) -> void:
+		super.stop(fade_time, maxf(linger, SPRAY_LIFE))
+
+	func _on_stop(_fade_time: float) -> void:
+		seen_by = Seen.FOG
+		_spray.visible = visible
+		_spray.emitting = false
+		if is_instance_valid(dancer) and dancer.has_meta(WATER_DANCE_META) and dancer.get_meta(WATER_DANCE_META) == self:
+			dancer.remove_meta(WATER_DANCE_META)
 
 
 ## Шарик-снаряд превращаем в кувыркающийся кинжал (усиленный — крупный и красный).

@@ -12,12 +12,15 @@ func _run() -> void:
 	var river := "--river" in args
 	var center := RIVER if river else PLATEAU
 	await _start_match("tyler", "arya", center)
-	var fountain := _game.fountains[Unit.Team.DAWN] as Fountain
-	fountain.global_position = Terrain.on_ground(center)
+	# _ready() строит кромку по рельефу. Ставим стендовый фонтан до добавления в сцену.
+	var fountain := Fountain.create(Unit.Team.DAWN)
+	fountain.position = _game.units_root.to_local(Terrain.on_ground(center))
+	_game.units_root.add_child(fountain)
+	fountain.set_physics_process(false)
 	_source.global_position = Terrain.on_ground(center + Vector3(-5.0, 0.0, 3.0))
 	_target.global_position = Terrain.on_ground(center + Vector3(8.0, 0.0, 1.0))
 	_game.camera_rig.set_height(27.0)
-	var zone := FOUNTAIN_FX.zone(fountain)
+	var zone := fountain.get_node_or_null("FountainZone") as Fx
 	if "--check" in args:
 		await _check(fountain, zone, river)
 		return

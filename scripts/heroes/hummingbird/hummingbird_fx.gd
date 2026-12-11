@@ -3,59 +3,176 @@ extends RefCounted
 ## Эффекты способностей Колибри (только картинка; логика — в Hummingbird):
 ##   FlowerFx, flower() — цветок Цветника Q;
 ##   BuffAura — кольцо и пыльца «Нектарного прилива» E и метки «Неистовства» R.
-##   dash() — след крыльев и вспышка лечения W.
+##   dash_start(), dash_heal() — шлейф, воздушные кольца и вспышка лечения W.
 
-const DASH_FEATHER := Color(0.58, 0.96, 0.87)
-const DASH_POLLEN := Color(1.0, 0.85, 0.38)
 const DASH_HEAL := Color(0.56, 1.0, 0.58)
 
 
-## start и finish — фактические точки начала и окончания рывка.
-static func dash(start: Vector3, finish: Vector3, team: Unit.Team, source: Unit = null) -> void:
+## Вызывать до перемещения. По завершении или прерыванию вызвать stop(0.5).
+static func dash_start(hero: Unit, direction: Vector3) -> Fx:
+	if not is_instance_valid(hero) or not hero.is_inside_tree():
+		return null
+	var fx := DashFx.new()
+	fx.source = hero
+	fx.direction = Vector3(direction.x, 0.0, direction.z).normalized()
+	if fx.direction.is_zero_approx():
+		fx.direction = Vector3.FORWARD.rotated(Vector3.UP, hero.global_rotation.y)
+	# У ленты и каждого кольца свои точки проверки тумана.
+	fx.seen_by = Fx.Seen.ALWAYS
+	if fx.place(hero.get_parent(), hero.global_position + DashFx.BODY_OFFSET) == null:
+		return null
+	fx.name = "DashWake"
+	fx.begin()
+	return fx
+
+
+## Короткая вспышка в фактической конечной точке живого героя.
+static func dash_heal(hero: Unit) -> void:
+	if is_instance_valid(hero) and hero.is_inside_tree() and not hero.is_dead:
+		_dash_heal_at(hero.get_parent(), hero.global_position, hero)
+
+
+## Совместимость с вызовом из SwiftDash.stop_dash() до подключения dash_start().
+static func dash(_start: Vector3, finish: Vector3, _team: Unit.Team, source: Unit = null) -> void:
 	var game := Game.instance
 	var caster := source if is_instance_valid(source) else null
 	var parent := caster.get_parent() if caster != null else (game.units_root if game != null else null)
-	if parent == null or not parent.is_inside_tree():
+	_dash_heal_at(parent, finish, caster)
+
+
+static func _dash_heal_at(parent: Node, point: Vector3, caster: Unit) -> void:
+	var heal := Fx.make(parent, point, 0.18, caster)
+	if heal == null:
 		return
-	var team_color := CombatFx.team_color(team)
-	var flat_path := Vector3(finish.x - start.x, 0.0, finish.z - start.z)
-	var length := flat_path.length()
-	if length > 0.05:
-		var count := clampi(ceili(length / 1.05), 1, 12)
-		var yaw := atan2(flat_path.x, flat_path.z)
-		for i in count:
-			var center := start.lerp(finish, (float(i) + 0.5) / count)
-			var trail := Fx.make(parent, Terrain.on_ground(center), 0.58, caster)
-			trail.name = "DashFeathers%d" % i
-			trail.rotation.y = yaw
-			_dash_feathers(trail, team_color, length / count, i)
-	var heal := Fx.make(parent, Terrain.on_ground(finish), 0.76, caster)
 	heal.name = "DashHeal"
-	CombatFx.ground_ring(heal, Vector3.UP * 0.11, team_color, 0.35, 1.05, 0.37, 0.0)
-	CombatFx.flash(heal, Vector3.UP * 0.54, DASH_HEAL, 1.4, 2.45, 0.23)
-	CombatFx.particles(heal, CombatFx.rising_process(),
-		CombatFx.glow_material(DASH_HEAL, 2.1, "star", true), CombatFx.quad(0.25), 16, 0.56, 0.72)
+	CombatFx.flash(heal, Vector3.UP * 0.62, DASH_HEAL, 0.94, 1.9, 0.15)
 
 
-static func _dash_feathers(trail: Fx, team_color: Color, step: float, index: int) -> void:
-	var plane := CombatFx.plane()
-	var wake := CombatFx.part(trail, plane, CombatFx.glow_material(team_color, 1.8, "streak"),
-		Vector3.UP * 0.14)
-	wake.scale = Vector3(0.41, 1.0, step + 0.18)
-	CombatFx.fade(wake, 0.32, 0.06)
-	var feather_material := CombatFx.glow_material(DASH_FEATHER, 2.1, "streak")
-	for side: float in [-1.0, 1.0]:
-		var feather := CombatFx.part(trail, plane, feather_material, Vector3(side * 0.37, 0.41, 0.0))
-		feather.scale = Vector3(0.23, 1.0, step * 0.75)
-		feather.rotation.y = side * 0.53
-		feather.create_tween().tween_property(feather, "position", Vector3(side * 0.72, 0.66, -0.15), 0.4) \
-			.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		CombatFx.fade(feather, 0.32, 0.10)
-	var side := 1.0 if index % 2 == 0 else -1.0
-	var pollen := CombatFx.part(trail, CombatFx.quad(0.28),
-		CombatFx.glow_material(DASH_POLLEN, 2.5, "star", true), Vector3(side * 0.3, 0.52, 0.0))
-	pollen.create_tween().tween_property(pollen, "position:y", 0.96, 0.4)
-	CombatFx.fade(pollen, 0.34, 0.08)
+class DashFx extends Fx:
+	const BODY_OFFSET := Vector3.UP * 1.48
+	const SAMPLE_STEP := 0.24
+	const RING_DISTANCE := [1.45, 2.9]
+	const RING_TIME := 0.25
+	const TRAIL_COLOR := Color(0.22, 0.85, 0.43, 0.90)
+	const FIRST_RING_COLOR := Color(0.69, 1.0, 0.83, 0.46)
+	const RING_COLOR := Color(0.64, 1.0, 0.77, 0.36)
+	static var _ring_mesh: ArrayMesh
+
+	var direction: Vector3
+	var _points := PackedVector3Array()
+	var _distances := PackedFloat32Array()
+	var _length := 0.0
+	var _next_ring := 0
+	var _fade_progress := 0.0
+	var _mesh := ImmediateMesh.new()
+	var _trail: MeshInstance3D
+
+	func begin() -> void:
+		_points.append(global_position)
+		_distances.append(0.0)
+		_trail = CombatFx.part(self, _mesh, CombatFx.glow_material(TRAIL_COLOR, 2.4, "ribbon"))
+		_trail.name = "DashTrail"
+		_trail.hide()
+		_air_ring(global_position, true)
+
+	func _process(_delta: float) -> void:
+		if not is_stopping():
+			# Подстраховка, если источник удалён или вызов stop() потерян.
+			if not is_instance_valid(source) or not source.is_inside_tree() or source.is_dead \
+					or _age >= Hummingbird.SwiftDash.DASH_TIME + 0.10:
+				stop(0.5)
+			else:
+				_record_position()
+		_draw_trail()
+
+	func _on_stop(fade_time: float) -> void:
+		_record_position()
+		var tween := create_tween()
+		tween.tween_property(self, "_fade_progress", 1.0, fade_time)
+
+	func _record_position() -> void:
+		if not is_instance_valid(source) or not source.is_inside_tree():
+			return
+		var previous := _points[-1]
+		var point := source.global_position + BODY_OFFSET
+		var step := Vector2(point.x - previous.x, point.z - previous.z).length()
+		if step < 0.005:
+			return
+		var end_distance := _length + step
+		while _next_ring < RING_DISTANCE.size() and RING_DISTANCE[_next_ring] <= end_distance:
+			var progress := (float(RING_DISTANCE[_next_ring]) - _length) / step
+			_air_ring(previous.lerp(point, progress), false)
+			_next_ring += 1
+		# Дополнительные вершины удерживают плавное затухание даже между редкими кадрами.
+		var samples := ceili(step / SAMPLE_STEP)
+		for i in range(1, samples + 1):
+			var progress := float(i) / float(samples)
+			_points.append(previous.lerp(point, progress))
+			_distances.append(_length + step * progress)
+		_length = end_distance
+
+	func _draw_trail() -> void:
+		if _points.size() < 2:
+			return
+		var caster := source if is_instance_valid(source) else null
+		_mesh.clear_surfaces()
+		_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		var camera := get_viewport().get_camera_3d()
+		var fade_edge := lerpf(-0.20, 1.0, _fade_progress)
+		var has_visible_point := false
+		for i in _points.size():
+			var point := _points[i]
+			var to_camera := camera.global_position - point if camera != null else Vector3.UP
+			var side := direction.cross(to_camera).normalized()
+			if side.is_zero_approx():
+				side = direction.cross(Vector3.UP)
+			var progress := _distances[i] / _length
+			var half_width := lerpf(0.04, 0.47, sqrt(progress))
+			var alpha := smoothstep(0.0, 0.38, progress)
+			alpha *= smoothstep(fade_edge, fade_edge + 0.20, progress)
+			if not Fx.is_seen(Fx.Seen.FOG, caster, point):
+				alpha = 0.0
+			has_visible_point = has_visible_point or alpha > 0.0
+			_mesh.surface_set_color(Color(1.0, 1.0, 1.0, alpha))
+			_mesh.surface_set_uv(Vector2(0.0, progress))
+			_mesh.surface_add_vertex(to_local(point - side * half_width))
+			_mesh.surface_set_uv(Vector2(1.0, progress))
+			_mesh.surface_add_vertex(to_local(point + side * half_width))
+		_mesh.surface_end()
+		_trail.visible = has_visible_point
+
+	func _air_ring(point: Vector3, first: bool) -> void:
+		var ring := Fx.make(self, point, RING_TIME, source)
+		ring.name = "DashAirRing%d" % (0 if first else _next_ring + 1)
+		ring.look_at(point + direction)
+		var color := FIRST_RING_COLOR if first else RING_COLOR
+		var material := CombatFx.glow_material(color, 1.65 if first else 1.35)
+		var wave := CombatFx.part(ring, _air_ring_mesh(), material)
+		wave.scale = Vector3.ONE * (1.85 if first else 1.55)
+		var target_scale := Vector3.ONE * (2.65 if first else 2.28)
+		ring.create_tween().tween_property(wave, "scale", target_scale, RING_TIME) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		CombatFx.fade(wave, RING_TIME, 0.0)
+
+	## Неглубокий профиль даёт кольцу силуэт, когда камера смотрит вдоль его плоскости.
+	static func _air_ring_mesh() -> ArrayMesh:
+		if _ring_mesh != null:
+			return _ring_mesh
+		const SEGMENTS := 48
+		const RADII := [0.405, 0.46, 0.52]
+		const DEPTHS := [-0.045, 0.079, -0.04]
+		const OPACITY := [0.0, 1.0, 0.0]
+		var surface := SurfaceTool.new()
+		_ring_mesh = ArrayMesh.new()
+		for band in RADII.size() - 1:
+			surface.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+			for i in SEGMENTS + 1:
+				var radial := Vector2.from_angle(TAU * float(i) / float(SEGMENTS))
+				for profile in range(band, band + 2):
+					surface.set_color(Color(1.0, 1.0, 1.0, OPACITY[profile]))
+					surface.add_vertex(Vector3(radial.x * RADII[profile], radial.y * RADII[profile], DEPTHS[profile]))
+			surface.commit(_ring_mesh)
+		return _ring_mesh
 
 
 ## Картинка цветка (Hummingbird.Flower.with_fx), лепестки — в цвет команды.
