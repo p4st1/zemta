@@ -344,6 +344,8 @@ class SwiftDash extends Ability:
 	var _from := Vector3.ZERO
 	var _to := Vector3.ZERO
 	var _dash_time := 0.0
+	## Шлейф и воздушные кольца рывка (HummingbirdFx.dash_start), гасится в stop_dash.
+	var _dash_fx: Fx = null
 
 	func _init() -> void:
 		id = &"swift_dash"
@@ -398,6 +400,7 @@ class SwiftDash extends Ability:
 		_to = _find_end(_from, direction, get_value("distance"))
 		_dash_time = 0.0
 		is_dashing = true
+		_dash_fx = HummingbirdFx.dash_start(owner, direction)
 		owner.heal(get_value("heal"), owner)
 		(owner as Hummingbird).model.play_dash()
 		SoundFx.play(owner, Hummingbird.SOUND_DASH)
@@ -439,9 +442,11 @@ class SwiftDash extends Ability:
 		if not is_dashing:
 			return
 		is_dashing = false
-		if not owner.is_dead:
-			# Фактический путь: оглушение может оборвать рывок раньше _to.
-			HummingbirdFx.dash(_from, owner.global_position, owner.team, owner)
+		if is_instance_valid(_dash_fx):
+			_dash_fx.stop(0.5)
+		_dash_fx = null
+		# Вспышка лечения там, где Колибри реально остановилась (оглушение обрывает рывок раньше _to).
+		HummingbirdFx.dash_heal(owner)
 		(owner as Hummingbird).on_dash_finished()
 
 	## Заряды копятся по одному, даже пока способность не нужна.

@@ -60,6 +60,8 @@ var faces: ThousandFaces = null
 
 ## Свои Q/W/E, пока на их месте украденные (null — слот не украден).
 var _own_abilities: Array[Ability] = []
+## Брызги «Водяного танца» (AryaFx.water_dance), пока пассивка изучена (своя или украденная).
+var _water_dance_fx: Fx = null
 var _stolen_time_left := 0.0
 var stolen_from := ""
 
@@ -98,6 +100,7 @@ func _init() -> void:
 
 func _physics_process(delta: float) -> void:
 	super(delta)
+	_sync_water_dance()
 	if is_dead:
 		return
 	# Свои способности, убранные на время кражи, тоже перезаряжаются.
@@ -120,6 +123,25 @@ func get_bonus_sources() -> Array:
 		if ability.is_learned() and ability.has_method("get_bonus"):
 			sources.append(ability)
 	return sources
+
+
+## Брызги живут, пока «Водяной танец» изучен: свой (даже под украденным W) или украденный.
+## Проверка каждый кадр дешёвая и ловит любой путь: изучение, кражу, возврат, отладочный --time.
+func _sync_water_dance() -> void:
+	var has := _has_learned_water_dance(abilities) or _has_learned_water_dance(_own_abilities)
+	var alive := is_instance_valid(_water_dance_fx) and not _water_dance_fx.is_stopping()
+	if has and not alive:
+		_water_dance_fx = AryaFx.water_dance(self)
+	elif not has and alive:
+		_water_dance_fx.stop()
+		_water_dance_fx = null
+
+
+static func _has_learned_water_dance(list: Array[Ability]) -> bool:
+	for ability in list:
+		if ability is WaterDance and ability.is_learned():
+			return true
+	return false
 
 
 func _get_all_abilities() -> Array[Ability]:
