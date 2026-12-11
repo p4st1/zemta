@@ -14,6 +14,13 @@
 [ext_resource type="MultiMesh" path="res://scenes/map/decor/flowers.res" id="12_xks3a"]
 [ext_resource type="MultiMesh" path="res://scenes/map/decor/rocks.res" id="13_78kcs"]
 [ext_resource type="NavigationMesh" path="res://scenes/map/navmesh.res" id="14_2kc6l"]
+[ext_resource type="Environment" path="res://scenes/map/environment.tres" id="15_env"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/grass_albedo.png" id="99_grass"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/grass_dusk_albedo.png" id="98_grass_dusk"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/dirt_albedo.png" id="97_dirt"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/stone_dawn_albedo.png" id="96_stone_dawn"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/stone_dusk_albedo.png" id="95_stone_dusk"]
+[ext_resource type="Texture2D" path="res://assets/environment/ground/cliff_albedo.png" id="94_cliff"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_eix18"]
 render_priority = 0
@@ -31,6 +38,12 @@ shader_parameter/river_width = 8.0
 shader_parameter/base_path_width = 8.0
 shader_parameter/map_half = 80.0
 shader_parameter/border_width = 4.0
+shader_parameter/grass_texture = ExtResource("99_grass")
+shader_parameter/dusk_grass_texture = ExtResource("98_grass_dusk")
+shader_parameter/dirt_texture = ExtResource("97_dirt")
+shader_parameter/dawn_stone_texture = ExtResource("96_stone_dawn")
+shader_parameter/dusk_stone_texture = ExtResource("95_stone_dusk")
+shader_parameter/cliff_texture = ExtResource("94_cliff")
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_25aov"]
 render_priority = 0
@@ -4854,3 +4867,6 @@ multimesh = ExtResource("13_78kcs")
 
 [node name="Navigation" type="NavigationRegion3D" parent="." unique_id=1477245645]
 navigation_mesh = ExtResource("14_2kc6l")
+
+[node name="Environment" type="WorldEnvironment" parent="." unique_id=1866203517]
+environment = ExtResource("15_env")

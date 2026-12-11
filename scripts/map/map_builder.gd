@@ -45,6 +45,15 @@ const BAKED_SCENE := "res://scenes/map/map.tscn"
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
+## Текстуры земли: параметр шейдера ground.gdshader → файл.
+const GROUND_TEXTURES := {
+	"grass_texture": preload("res://assets/environment/ground/grass_albedo.png"),
+	"dusk_grass_texture": preload("res://assets/environment/ground/grass_dusk_albedo.png"),
+	"dirt_texture": preload("res://assets/environment/ground/dirt_albedo.png"),
+	"dawn_stone_texture": preload("res://assets/environment/ground/stone_dawn_albedo.png"),
+	"dusk_stone_texture": preload("res://assets/environment/ground/stone_dusk_albedo.png"),
+	"cliff_texture": preload("res://assets/environment/ground/cliff_albedo.png"),
+}
 ## Должны совпадать с MAX_LANES / MAX_PATHS в ground.gdshader.
 const MAX_LANE_SEGMENTS := 24
 const MAX_PATH_SEGMENTS := 40
@@ -84,6 +93,12 @@ func generate() -> void:
 ## их можно двигать, не думая о высоте) и собираются в MultiMesh — см. _batch_trees.
 func _load_baked() -> void:
 	var baked: Node3D = (load(BAKED_SCENE) as PackedScene).instantiate()
+	# Окружение на карте — для вида в редакторе; в игре его ведёт WorldLighting
+	# (тот же environment.tres плюс смена настроения и ночи).
+	var preview := baked.get_node_or_null("Environment")
+	if preview != null:
+		baked.remove_child(preview)
+		preview.free()
 	for node in baked.find_children("*", "", true, false):
 		if node.owner == baked:
 			node.owner = null
@@ -229,6 +244,8 @@ func _build_ground() -> void:
 	material.set_shader_parameter("river_width", MapLayout.RIVER_WIDTH)
 	material.set_shader_parameter("map_half", MapLayout.MAP_HALF)
 	material.set_shader_parameter("border_width", MapLayout.BORDER_WIDTH)
+	for parameter: String in GROUND_TEXTURES:
+		material.set_shader_parameter(parameter, GROUND_TEXTURES[parameter])
 
 	var ground := _add_flat_mesh("Ground", Terrain.build_mesh(), material, Transform3D.IDENTITY)
 	# Обрывы плато и берегов отбрасывают тень.

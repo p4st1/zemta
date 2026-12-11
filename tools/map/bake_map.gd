@@ -16,6 +16,8 @@ extends SceneTree
 ##     Trees/Dusk      — деревья Мглы
 ##     Decor/…         — трава, кусты, цветы, камни (MultiMesh в decor/*.res, руками не правятся)
 ##     Navigation      — навмеш navmesh.res
+##     Environment     — окружение environment.tres (небо, тонмаппинг, SSAO, свечение,
+##                       дымка): в редакторе карта выглядит как в игре днём
 ##   trees/<сторона>_<вид>.tscn — заглушки деревьев (dawn_pine, dusk_oak, …).
 ##     Поменять модель в такой сцене = поменять все деревья этого вида на стороне.
 ##
@@ -65,6 +67,10 @@ func _initialize() -> void:
 	var counts := _bake_trees(builder.vegetation, map)
 	_bake_decor(builder.vegetation, map)
 	_bake_navigation(builder.tree_positions, map)
+	var environment := WorldEnvironment.new()
+	environment.name = "Environment"
+	environment.environment = WorldLighting.ENVIRONMENT
+	map.add_child(environment)
 
 	_set_owner(map, map)
 	var scene := PackedScene.new()
