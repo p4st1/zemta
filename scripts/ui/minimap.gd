@@ -164,8 +164,9 @@ func _draw() -> void:
 	else:
 		draw_rect(rect, COLOR_GRASS)
 	if fog != null:
-		# Текстура тумана: чёрный с альфой там, где не видно (сетка с запасом — берём карту).
-		draw_texture_rect_region(fog.texture_now, rect, fog.get_map_region())
+		# Сглаженный туман: чёрный с альфой там, где не видно (сетка с запасом — берём карту).
+		draw_texture_rect_region(fog.texture_smooth, rect, fog.get_map_region(),
+				Color(1.0, 1.0, 1.0, FogOfWar.FOG_ALPHA / 255.0))
 
 	var player_team := hero.team if hero != null else Unit.Team.DAWN
 	var heroes: Array[Hero] = []

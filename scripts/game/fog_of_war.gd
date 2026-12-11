@@ -10,9 +10,11 @@ extends Node3D
 ##   • враги (кроме зданий — их расположение известно) вне обзора прячутся
 ##     (Unit.set_hidden_by(&"fog")): их не видно, у них нет полосок, по ним нельзя кликнуть,
 ##     их нет на мини-карте;
-##   • сетка уходит в текстуру RGBA8 (чёрный, альфа — плотность тумана): её рисует затемнение мира
-##     (шейдер fog_of_war.gdshader на весь экран) и мини-карта. Старая и новая текстуры
-##     плавно смешиваются, поэтому край тумана не прыгает клетками.
+##   • сетка уходит в текстуру RGBA8 (чёрный, альфа — плотность тумана). Её каждый кадр
+##     сглаживает fog_of_war_smooth.gdshader в texture_smooth: край размыт на ~4 м, область
+##     открывается за OPEN_TIME и затягивается за CLOSE_TIME. texture_smooth рисуют затемнение
+##     мира (шейдер fog_of_war.gdshader на весь экран) и мини-карта. Мягкость только для глаз:
+##     кто кого видит (is_point_visible, прятанье врагов) решает сама сетка, без задержек.
 ##
 ## Боты пока видят всё — туман только для игрока.
 
@@ -30,6 +32,10 @@ const TREE_BLOCK_RADIUS := 0.85
 ## Деревья у самого юнита не мешают (он стоит рядом с лесом, а не за ним).
 const BLOCK_FREE_DISTANCE := 1.5
 const SHADER := preload("res://shaders/fog_of_war.gdshader")
+const SMOOTH_SHADER := preload("res://shaders/fog_of_war_smooth.gdshader")
+## За сколько секунд туман над открывшейся областью рассеивается и над закрывшейся — затягивается.
+const OPEN_TIME := 0.2
+const CLOSE_TIME := 0.6
 
 ## Видно всё (команда -fog для тестов): тумана нет, враги не прячутся.
 var reveal_all := false
@@ -38,6 +44,8 @@ var team: Unit.Team = Unit.Team.DAWN
 ## Текстуры тумана: прошлый и текущий расчёт (смешиваются за UPDATE_INTERVAL).
 var texture_now: ImageTexture = null
 var texture_prev: ImageTexture = null
+## Сглаженный туман (альфа 0..1: 0 — видно, 1 — туман) — то, что видит игрок.
+var texture_smooth: Texture2D = null
 
 var _units_root: Node = null
 var _block := PackedByteArray()
@@ -53,6 +61,12 @@ var _static_cells := {}
 var _recorded := PackedInt32Array()
 var _timer := 0.0
 var _material: ShaderMaterial = null
+## Два буфера сглаживания по очереди: каждый кадр один дорисовывается из другого.
+var _buffers: Array[SubViewport] = []
+var _smooth_materials: Array[ShaderMaterial] = []
+var _front := 0
+## Первые кадры туман встаёт сразу, без плавного затягивания всей карты.
+var _snap_frames := 2
 ## Сколько миллисекунд занял последний пересчёт (для отладки).
 var last_update_msec := 0.0
 
@@ -93,6 +107,7 @@ func setup(p_team: Unit.Team, tree_positions: Array[Vector3], units_root: Node) 
 	var image := Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, _vis)
 	texture_now = ImageTexture.create_from_image(image)
 	texture_prev = ImageTexture.create_from_image(image)
+	_build_smoothing()
 	_build_overlay()
 	# Новые юниты (крипы новой волны) — сразу под туман, не дожидаясь пересчёта.
 	units_root.child_entered_tree.connect(func(node: Node) -> void:
@@ -107,7 +122,21 @@ func _process(delta: float) -> void:
 		_timer = UPDATE_INTERVAL
 		_recompute()
 	var blend := 1.0 - clampf(_timer / UPDATE_INTERVAL, 0.0, 1.0)
-	_material.set_shader_parameter("blend", blend)
+	_smooth(blend, delta)
+
+
+## Дорисовать следующий кадр сглаженного тумана: буфер _front читает прошлый кадр из другого.
+func _smooth(blend: float, delta: float) -> void:
+	_front = 1 - _front
+	var material := _smooth_materials[_front]
+	material.set_shader_parameter("blend", blend)
+	var snap := _snap_frames > 0
+	_snap_frames -= 1
+	material.set_shader_parameter("open_step", 1.0 if snap else delta / OPEN_TIME)
+	material.set_shader_parameter("close_step", 1.0 if snap else delta / CLOSE_TIME)
+	_buffers[_front].render_target_update_mode = SubViewport.UPDATE_ONCE
+	texture_smooth = _buffers[_front].get_texture()
+	_material.set_shader_parameter("fog_smooth", texture_smooth)
 
 
 ## Видна ли команде точка мира.
@@ -141,8 +170,9 @@ func _recompute() -> void:
 	texture_now = texture_prev
 	texture_prev = previous
 	texture_now.update(Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, _vis))
-	_material.set_shader_parameter("fog_now", texture_now)
-	_material.set_shader_parameter("fog_prev", texture_prev)
+	for material in _smooth_materials:
+		material.set_shader_parameter("fog_now", texture_now)
+		material.set_shader_parameter("fog_prev", texture_prev)
 	for node in get_tree().get_nodes_in_group("units"):
 		_apply_to_unit(node)
 	last_update_msec = (Time.get_ticks_usec() - started) / 1000.0
@@ -262,6 +292,34 @@ static func _cell_of(point: Vector3) -> int:
 
 # --- Затемнение мира ----------------------------------------------------------------------
 
+## Два буфера SIZE×SIZE (клетка — пиксель) для сглаживания тумана во времени и по краю.
+## Float (use_hdr_2d): медленное закрытие на высокой частоте кадров — шаги меньше 1/255.
+func _build_smoothing() -> void:
+	for i in 2:
+		var material := ShaderMaterial.new()
+		material.shader = SMOOTH_SHADER
+		material.set_shader_parameter("fog_now", texture_now)
+		material.set_shader_parameter("fog_prev", texture_prev)
+		material.set_shader_parameter("fog_alpha", FOG_ALPHA / 255.0)
+		var buffer := SubViewport.new()
+		buffer.name = "FogBuffer%d" % i
+		buffer.size = Vector2i(SIZE, SIZE)
+		buffer.disable_3d = true
+		buffer.transparent_bg = true
+		buffer.use_hdr_2d = true
+		buffer.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		var rect := ColorRect.new()
+		rect.size = Vector2(SIZE, SIZE)
+		rect.material = material
+		buffer.add_child(rect)
+		add_child(buffer)
+		_buffers.append(buffer)
+		_smooth_materials.append(material)
+	for i in 2:
+		_smooth_materials[i].set_shader_parameter("history", _buffers[1 - i].get_texture())
+	texture_smooth = _buffers[0].get_texture()
+
+
 ## Прямоугольник на весь экран: шейдер по глубине восстанавливает точку мира под пикселем
 ## и затемняет её по текстуре тумана.
 func _build_overlay() -> void:
@@ -270,11 +328,9 @@ func _build_overlay() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	_material.render_priority = Material.RENDER_PRIORITY_MAX
-	_material.set_shader_parameter("fog_now", texture_now)
-	_material.set_shader_parameter("fog_prev", texture_prev)
+	_material.set_shader_parameter("fog_smooth", texture_smooth)
 	_material.set_shader_parameter("fog_origin", Vector2(ORIGIN, ORIGIN))
 	_material.set_shader_parameter("fog_size", float(SIZE) * CELL)
-	_material.set_shader_parameter("fog_alpha", FOG_ALPHA / 255.0)
 	var overlay := MeshInstance3D.new()
 	overlay.name = "FogOverlay"
 	overlay.mesh = quad
@@ -284,6 +340,6 @@ func _build_overlay() -> void:
 	add_child(overlay)
 
 
-## Текстура для мини-карты и область карты в ней (без запаса по краям).
+## Область карты в текстурах тумана (без запаса по краям) — для мини-карты.
 func get_map_region() -> Rect2:
 	return Rect2(PAD, PAD, MAP_CELLS, MAP_CELLS)
