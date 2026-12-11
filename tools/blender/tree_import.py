@@ -19,6 +19,10 @@ assets/environment/trees/<дерево>.glb для леса карты.
   dry_tree (сухое кривое дерево Мглы) — 20261211005736_0f4ce992.glb (2026-12-11), запуск:
       --src ~/Downloads/20261211005736_0f4ce992.glb --out assets/environment/trees/dry_tree.glb \\
       --keep-mesh --height 3.8 --base-band 0.08,0.16
+  poplar (тополь Зари) — 20261211042157_617130f6.glb (2026-12-11), запуск:
+      --src ~/Downloads/20261211042157_617130f6.glb --out assets/environment/trees/poplar.glb \\
+      --keep-mesh --height 5.0 --widen 1.6
+  --widen — во сколько раз шире по горизонтали (исходник слишком узкий для вида сверху).
   --base-band — в какой полосе высоты (доли) искать центр ствола: у дерева с широкими
   корнями — выше корней.
   --preview <файл.png> дополнительно рендерит готовую модель для проверки.
@@ -42,12 +46,13 @@ def main() -> None:
     parser.add_argument("--voxel", type=float, default=0.04)
     parser.add_argument("--keep-mesh", action="store_true")
     parser.add_argument("--base-band", default="0,0.02")
+    parser.add_argument("--widen", type=float, default=1.0)
     parser.add_argument("--preview", default="")
     args = parser.parse_args(argv)
     name = Path(args.out).stem
     band = [float(x) for x in args.base_band.split(",")]
 
-    high = import_source(Path(args.src), args.height, band)
+    high = import_source(Path(args.src), args.height, band, args.widen)
     if args.keep_mesh:
         high.name = high.data.name = name
         keep_color_only(high, name)
@@ -71,7 +76,7 @@ def count_tris(obj) -> int:
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
-def import_source(path: Path, height: float, band: list):
+def import_source(path: Path, height: float, band: list, widen: float = 1.0):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = path.expanduser()
     if path.suffix.lower() in (".glb", ".gltf"):
@@ -101,7 +106,7 @@ def import_source(path: Path, height: float, band: list):
     cy = sum(c.y for c in low) / len(low)
     scale = height / (z_max - z_min)
     high.location = (-cx * scale, -cy * scale, -z_min * scale)
-    high.scale = (scale, scale, scale)
+    high.scale = (scale * widen, scale * widen, scale)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     print("TREE source tris=%d scale=%.3f" % (count_tris(high), scale))
     return high
