@@ -3,7 +3,7 @@ extends MenuKit
 ## Главное меню и выбор героя.
 ##
 ##   Слева всегда — колонка профиля: аватарка, ник и друзья (MenuSidebar).
-##   Главная      — герой на подиуме в 3D, карточка матча и большая кнопка «ИГРАТЬ»:
+##   Главная      — герой на подиуме в 3D на фоне базы и большая кнопка «ИГРАТЬ»:
 ##                  режим, поиск и подтверждение матча (MatchFinder). Матч принят — грузится
 ##                  игра, и уже в ней идут выбор героя и стратегия (Pregame, MatchSetup).
 ##   Герои        — сетка героев: строка на каждый атрибут (сила / ловкость / интеллект),
@@ -30,10 +30,11 @@ const TOP_BAR_HEIGHT := 62.0
 const DETAIL_LEFT_WIDTH := 340.0
 const DETAIL_RIGHT_WIDTH := 434.0
 const DETAIL_MARGIN := 36.0
-## Камера подиума: куда смотрит и откуда (главная); на экране героя — ближе.
+## Фон за героем — кусок карты у трона (собран tools/map/bake_menu_background.gd,
+## правится в редакторе). Его узел Camera задаёт кадр главной.
+const BACKGROUND_SCENE := preload("res://scenes/menu_background.tscn")
+## Камера подиума: куда смотрит; на экране героя — ближе.
 const STAGE_TARGET := Vector3(0.0, 1.0, 0.0)
-const CAMERA_HOME := Vector3(0.0, 1.45, -6.2)
-const CAMERA_HOME_FOV := 34.0
 const CAMERA_DETAIL_DISTANCE := 5.4
 const CAMERA_DETAIL_FOV := 30.0
 
@@ -45,6 +46,9 @@ var screen: Screen = Screen.HOME
 var _tiles := {}  # ключ -> Button
 
 var _stage_camera: Camera3D = null
+## Кадр главной — из камеры сцены фона.
+var _camera_home := Vector3(0.0, 1.45, -6.2)
+var _camera_home_fov := 34.0
 var _stage_pivot: Node3D = null
 var _stage_hero: Node3D = null
 var _home: Control = null
@@ -59,15 +63,11 @@ var _info_left: VBoxContainer = null
 var _nav_buttons := {}  # Screen -> Button
 var _info: VBoxContainer = null
 var _tooltip: PanelContainer = null
-## Подпись под кнопкой «Играть» на главной (режим матча).
 ## Режим матча и союзник (в 2 на 2). Пустой союзник — случайный.
 var selected_mode := Game.MODE_1V1
 ## Кнопка «ИГРАТЬ», панель режима, поиск и «МАТЧ НАЙДЕН».
 var _finder: MatchFinder = null
-var _home_description: Label = null
 var _top_bar: Control = null
-## Список «Управление» на главной (клавиши — из настроек, обновляется после их закрытия).
-var _controls_grid: GridContainer = null
 var _music: AudioStreamPlayer = null
 
 
@@ -147,24 +147,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-## Камера подиума под текущий экран. На главной герой стоит справа от карточки матча;
-## на экране героя камера подъезжает, и герой стоит во весь рост между колонками.
+## Камера подиума под текущий экран. На главной герой стоит по центру справа от колонки
+## друзей; на экране героя камера подъезжает, и герой стоит во весь рост между колонками.
 ## В сетке и в предметах героя на подиуме нет.
 func _frame_stage() -> void:
 	var detail := screen == Screen.HEROES and _detail_open
 	_stage_pivot.visible = screen == Screen.HOME or detail
-	var camera_position := CAMERA_HOME
-	var fov := CAMERA_HOME_FOV
-	var offset := -1.25
+	var camera_position := _camera_home
+	var fov := _camera_home_fov
+	var distance := _camera_home.distance_to(STAGE_TARGET)
+	# Свободное место: на главной — всё правее колонки друзей, на экране героя — между колонками.
+	var view := get_viewport_rect().size
+	var free_left := MenuSidebar.WIDTH
+	var free_right := view.x
 	if detail:
-		camera_position = STAGE_TARGET + (CAMERA_HOME - STAGE_TARGET).normalized() * CAMERA_DETAIL_DISTANCE
+		distance = CAMERA_DETAIL_DISTANCE
+		camera_position = STAGE_TARGET + (_camera_home - STAGE_TARGET).normalized() * distance
 		fov = CAMERA_DETAIL_FOV
-		# Сдвиг кадра, чтобы герой встал по центру свободного места между колонками.
-		var view := get_viewport_rect().size
-		var free_left := MenuSidebar.WIDTH + DETAIL_MARGIN + DETAIL_LEFT_WIDTH
-		var free_right := view.x - DETAIL_MARGIN - DETAIL_RIGHT_WIDTH
-		var units_per_pixel := 2.0 * CAMERA_DETAIL_DISTANCE * tan(deg_to_rad(fov) * 0.5) / maxf(view.y, 1.0)
-		offset = (view.x * 0.5 - (free_left + free_right) * 0.5) * units_per_pixel
+		free_left += DETAIL_MARGIN + DETAIL_LEFT_WIDTH
+		free_right -= DETAIL_MARGIN + DETAIL_RIGHT_WIDTH
+	# Сдвиг кадра, чтобы герой встал по центру свободного места.
+	var units_per_pixel := 2.0 * distance * tan(deg_to_rad(fov) * 0.5) / maxf(view.y, 1.0)
+	var offset := (view.x * 0.5 - (free_left + free_right) * 0.5) * units_per_pixel
 	var tween := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tween.tween_property(_stage_camera, "position", camera_position, 0.45)
 	tween.tween_property(_stage_camera, "fov", fov, 0.45)
@@ -244,27 +248,13 @@ func _build_stage() -> void:
 	viewport.msaa_3d = Viewport.MSAA_4X
 	container.add_child(viewport)
 
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.03, 0.035, 0.045)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.45, 0.42, 0.40)
-	environment.ambient_light_energy = 0.35
-	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
-	environment.glow_enabled = true
-	environment.glow_intensity = 0.8
-	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.10, 0.08, 0.07)
-	environment.fog_density = 0.04
-	var world_environment := WorldEnvironment.new()
-	world_environment.environment = environment
-	viewport.add_child(world_environment)
-
-	_stage_camera = Camera3D.new()
-	_stage_camera.fov = 34.0
-	_stage_camera.position = CAMERA_HOME
-	viewport.add_child(_stage_camera)
-	_stage_camera.look_at(STAGE_TARGET)
+	# Небо, солнце и карта — из сцены фона; её камера становится камерой подиума.
+	var background := BACKGROUND_SCENE.instantiate()
+	viewport.add_child(background)
+	_stage_camera = background.get_node("Camera") as Camera3D
+	_stage_camera.current = true
+	_camera_home = _stage_camera.position
+	_camera_home_fov = _stage_camera.fov
 
 	# Тёплый верхний свет, холодная контровая подсветка, отблеск снизу.
 	var key_light := SpotLight3D.new()
@@ -308,15 +298,6 @@ func _build_stage() -> void:
 	rim_ring.mesh = torus
 	rim_ring.material_override = _material(COLOR_GOLD, 0.4, COLOR_GOLD * 0.9)
 	viewport.add_child(rim_ring)
-	var floor_mesh := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(40, 40)
-	floor_mesh.mesh = plane
-	floor_mesh.material_override = _material(Color(0.06, 0.06, 0.065), 1.0)
-	floor_mesh.position.y = -0.3
-	viewport.add_child(floor_mesh)
-
-	viewport.add_child(_make_embers())
 
 	_stage_pivot = Node3D.new()
 	viewport.add_child(_stage_pivot)
@@ -354,6 +335,23 @@ func _build_vignette() -> void:
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rect)
+
+	# Тень под верхней панелью: светлое небо фона не съедает надписи («‹ ВСЕ ГЕРОИ» и т. п.).
+	var shade_gradient := Gradient.new()
+	shade_gradient.set_color(0, Color(0, 0, 0, 0.6))
+	shade_gradient.set_color(1, Color(0, 0, 0, 0.0))
+	var shade_texture := GradientTexture2D.new()
+	shade_texture.gradient = shade_gradient
+	shade_texture.fill_from = Vector2(0.0, 0.0)
+	shade_texture.fill_to = Vector2(0.0, 1.0)
+	shade_texture.width = 4
+	shade_texture.height = 64
+	var shade := TextureRect.new()
+	shade.texture = shade_texture
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	_place(shade, Control.PRESET_TOP_WIDE, Rect2(0.0, TOP_BAR_HEIGHT, 0.0, 200.0))
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
 
 
 # =====================================================================================
@@ -413,50 +411,6 @@ func _build_home() -> void:
 	_home.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_home)
 
-	# Карточка матча слева.
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", _box(COLOR_PANEL, COLOR_PANEL_EDGE, 22))
-	card.position = Vector2(MenuSidebar.WIDTH + 40.0, 110.0)
-	card.custom_minimum_size = Vector2(430.0, 0.0)
-	_home.add_child(card)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
-	card.add_child(column)
-	column.add_child(_label("МАТЧ", 22, COLOR_GOLD, _title_font))
-	column.add_child(_separator())
-	_home_description = _wrapped("", 15, COLOR_TEXT)
-	column.add_child(_home_description)
-	column.add_child(_label("УПРАВЛЕНИЕ", 15, COLOR_GOLD_DIM, _title_font))
-	_controls_grid = GridContainer.new()
-	_controls_grid.columns = 2
-	_controls_grid.add_theme_constant_override("h_separation", 18)
-	_controls_grid.add_theme_constant_override("v_separation", 4)
-	column.add_child(_controls_grid)
-	_fill_controls()
-
-
-## Список управления с клавишами из настроек.
-func _fill_controls() -> void:
-	for child in _controls_grid.get_children():
-		child.queue_free()
-	var abilities := " ".join(PackedStringArray([Settings.key_name(&"ability_1"), Settings.key_name(&"ability_2"),
-		Settings.key_name(&"ability_3"), Settings.key_name(&"ability_4")]))
-	var controls := [
-		["ПКМ", "идти / атаковать"],
-		["%s + ЛКМ" % Settings.key_name(&"attack"), "атака с ходу"],
-		[abilities, "способности"],
-		["Ctrl + " + abilities, "изучить способность"],
-		["%s / %s" % [Settings.key_name(&"stop"), Settings.key_name(&"hold")], "стоп / стоять на месте"],
-		["%s / %s" % [Settings.key_name(&"shop"), Settings.key_name(&"courier")], "магазин / курьер"],
-		[Settings.key_name(&"camera"), "камера к герою"],
-		["Enter", "чат"],
-		["=  /  −", "читы: уровень / обновить"],
-		["Enter -help", "команды для тестов"],
-	]
-	for row in controls:
-		_controls_grid.add_child(_label(row[0], 14, COLOR_TEXT))
-		_controls_grid.add_child(_label(row[1], 14, COLOR_DIM))
-
 
 func _open_settings() -> void:
 	var window := SettingsWindow.open_in(self)
@@ -466,7 +420,6 @@ func _open_settings() -> void:
 
 ## Клавиши могли поменяться — обновляем подписи.
 func _on_settings_closed() -> void:
-	_fill_controls()
 	_fill_info(selected_hero)
 
 
@@ -604,17 +557,8 @@ func _build_hero_detail() -> void:
 
 func _set_mode(mode: String) -> void:
 	selected_mode = Game.MODE_2V2 if mode == Game.MODE_2V2 else Game.MODE_1V1
-	var two := selected_mode == Game.MODE_2V2
 	if _finder != null:
 		_finder.refresh()
-	if _home_description != null:
-		var bots := MatchFinder.vs_bots
-		var who := ("Двое на двое: вы и бот-союзник против двух ботов. " if bots else "Двое на двое с союзником. ") \
-			if two else ("Один на один против бота на центральной линии. " if bots else "Один на один на центральной линии. ")
-		_home_description.text = who \
-			+ "Выберите героя, купите стартовые предметы, добивайте крипов ради золота и опыта " \
-			+ "и разрушьте вражеский трон."
-
 
 func _make_tile(key: String) -> Button:
 	var tile := Button.new()
