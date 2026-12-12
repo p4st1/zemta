@@ -987,6 +987,9 @@ func _skill_priority() -> Array[int]:
 		if hero.get_ability(2).level == 0 and hero.get_ability(0).level >= 2 and hero.get_ability(1).level >= 1:
 			return [2, 0, 1]
 		return [0, 1, 2]  # цветы, рывок, прилив
+	if hero is Alchemist:
+		# Способности пока заглушки — поровну, чтобы были все три.
+		return _balanced_priority([0, 1, 2])
 	return [0, 1, 2]
 
 
